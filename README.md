@@ -66,3 +66,10 @@ The project targets Android 36 and supports Android 8.0 (API 26) and newer. Alwa
 background limits, sensor availability, and battery policies vary by device manufacturer; test
 on the intended device before relying on it overnight. Devices without a proximity or light
 sensor simply skip that sensor-dependent behavior.
+
+
+## Келгуси яхшилашлар
+
+- Скриншот ёки GIF намойиш қўшиш.
+- Android версиялари бўйича синов жадвали ва батарея сарфи натижаларини киритиш.
+- `README.ru.md` билан асосий README мувофиқлигини сақлаш.
