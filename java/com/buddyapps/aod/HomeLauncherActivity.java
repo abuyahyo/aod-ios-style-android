@@ -67,7 +67,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Integrated iOS-style Home Launcher (Phase 1).
+ * Integrated iOS-style Home Launcher.
  * - Protects AOD process from aggressive OEM background killing when set as default Home.
  * - Renders real system wallpaper, top iOS glass widgets, paginated 4-column squircle app grid,
  *   Spotlight search pill, frosted glass Dock, and smooth Unlock-to-Home entrance animation.
@@ -80,8 +80,8 @@ public class HomeLauncherActivity extends Activity {
     private static final String KEY_DOCK = "pinned_dock_pkgs";
     private static final String KEY_ORDER = "custom_app_order";
     private static final int COLS = 4;
-    private static final int FIRST_PAGE_ITEMS = 20; // 5 rows of 4 below widgets
-    private static final int OTHER_PAGE_ITEMS = 20; // 5 rows of 4
+    private static final int MIN_PAGE_ITEMS = 8;
+    private static final int MAX_PAGE_ITEMS = 24;
 
     public static volatile long lastUnlockAt = 0L;
 
@@ -495,6 +495,29 @@ public class HomeLauncherActivity extends Activity {
         inputRow.addView(spotlightInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView clear = new TextView(this);
+        clear.setText("×");
+        clear.setTextColor(0xFF0A84FF);
+        clear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        clear.setGravity(Gravity.CENTER);
+        clear.setPadding(dp(8), dp(4), dp(8), dp(4));
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                spotlightInput.setText("");
+                spotlightInput.requestFocus();
+            }
+        });
+        inputRow.addView(clear);
+        spotlightInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                clear.setVisibility(TextUtils.isEmpty(s) ? View.GONE : View.VISIBLE);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
         TextView cancel = new TextView(this);
         cancel.setText("Отмена");
         cancel.setTextColor(0xFF0A84FF);
@@ -582,7 +605,8 @@ public class HomeLauncherActivity extends Activity {
         });
         int shown = 0;
         for (final AppEntry app : sortedSpot) {
-            if (!TextUtils.isEmpty(q) && !app.label.toLowerCase(Locale.getDefault()).contains(q)) continue;
+            String searchable = (app.label + " " + app.pkg).toLowerCase(Locale.getDefault());
+            if (!TextUtils.isEmpty(q) && !searchable.contains(q)) continue;
             if (shown >= 12) break;
             shown++;
 
@@ -819,15 +843,25 @@ public class HomeLauncherActivity extends Activity {
     private void renderPages() {
         pagesContainer.removeAllViews();
         final int screenW = getResources().getDisplayMetrics().widthPixels;
+        final int screenH = getResources().getDisplayMetrics().heightPixels;
+        int availableForRows = screenH
+                - topInset - bottomInset
+                - dp(126) // date/status widgets
+                - dp(82)  // dock, search pill and page dots
+                - dp(18); // small launch-grid breathing room
+        int pageRows = Math.max(2, Math.min(6, availableForRows / dp(92)));
+        int firstPageItems = Math.max(MIN_PAGE_ITEMS, Math.min(MAX_PAGE_ITEMS, pageRows * COLS));
+        int otherPageItems = Math.max(MIN_PAGE_ITEMS, Math.min(MAX_PAGE_ITEMS,
+                (Math.max(0, screenH - bottomInset - dp(82) - dp(18)) / dp(92)) * COLS));
 
         List<List<AppEntry>> chunks = new ArrayList<List<AppEntry>>();
         int idx = 0;
         // Page 0 (with top widgets)
-        int end0 = Math.min(gridApps.size(), FIRST_PAGE_ITEMS);
+        int end0 = Math.min(gridApps.size(), firstPageItems);
         chunks.add(new ArrayList<AppEntry>(gridApps.subList(0, end0)));
         idx = end0;
         while (idx < gridApps.size()) {
-            int end = Math.min(gridApps.size(), idx + OTHER_PAGE_ITEMS);
+            int end = Math.min(gridApps.size(), idx + otherPageItems);
             chunks.add(new ArrayList<AppEntry>(gridApps.subList(idx, end)));
             idx = end;
         }
@@ -867,6 +901,14 @@ public class HomeLauncherActivity extends Activity {
 
         if (currentPage >= pageCount) currentPage = pageCount - 1;
         updateDots();
+        pager.post(new Runnable() {
+            @Override
+            public void run() {
+                if (pager != null && pager.getWidth() > 0) {
+                    pager.scrollTo(currentPage * pager.getWidth(), 0);
+                }
+            }
+        });
     }
 
     private void renderDock() {
@@ -904,9 +946,14 @@ public class HomeLauncherActivity extends Activity {
         dotsRow.removeAllViews();
         if (pageCount <= 1) return;
         int maxDots = Math.min(9, pageCount);
-        int activeDot = Math.min(currentPage, maxDots - 1);
+        int startPage = 0;
+        if (pageCount > maxDots) {
+            startPage = currentPage - (maxDots / 2);
+            startPage = Math.max(0, Math.min(pageCount - maxDots, startPage));
+        }
+        int activeDot = currentPage - startPage;
         for (int i = 0; i < maxDots; i++) {
-            final int targetIdx = i;
+            final int targetIdx = startPage + i;
             View d = new View(this);
             GradientDrawable gd = new GradientDrawable();
             gd.setShape(GradientDrawable.OVAL);
