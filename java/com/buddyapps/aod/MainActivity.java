@@ -846,28 +846,48 @@ public class MainActivity extends Activity {
     }
 
     private void openOverlaySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
-        }
+        new AlertDialog.Builder(this)
+                .setTitle("Поверх окон")
+                .setMessage("1. Нажмите «Открыть»\n"
+                        + "2. Найдите «AOD» в списке\n"
+                        + "3. Включите переключатель и вернитесь назад")
+                .setPositiveButton("Открыть", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                        }
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void openBatterySettings() {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            try {
-                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:" + getPackageName())));
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        try {
-            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-        } catch (Exception ignored) {
-        }
+        new AlertDialog.Builder(this)
+                .setTitle("Работа в фоне")
+                .setMessage("1. Нажмите «Открыть»\n"
+                        + "2. Выберите «Не ограничивать» / «Разрешить»\n"
+                        + "3. На Honor/MagicOS также разрешите автозапуск в «Батарея → Запуск приложений»")
+                .setPositiveButton("Открыть", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                            try {
+                                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:" + getPackageName())));
+                                return;
+                            } catch (Exception ignored) {}
+                        }
+                        try {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (Exception ignored) {}
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void openNotificationListenerList() {
@@ -885,9 +905,9 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             new AlertDialog.Builder(this)
                     .setTitle("Доступ к уведомлениям")
-                    .setMessage("На Android 13+ после установки APK доступ может быть ограничен: "
-                            + "в сведениях о приложении нажмите ⋮ → «Разрешить ограниченные настройки», "
-                            + "затем откройте список уведомлений и включите AOD.")
+                    .setMessage("1. Если пункт закрыт (Android 13+): нажмите «Сведения о приложении» → ⋮ → «Разрешить ограниченные настройки»\n"
+                            + "2. Нажмите «Открыть доступ»\n"
+                            + "3. Включите переключатель для AOD")
                     .setNeutralButton("Сведения о приложении", new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
@@ -909,11 +929,27 @@ public class MainActivity extends Activity {
     }
 
     private void openAccessibilitySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        } catch (Exception e) {
-            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
-        }
+        boolean active = AodAccessibilityService.isConnected()
+                || AodAccessibilityService.isEnabledInSettings(this);
+        String msg = active
+                ? "Accessibility Service уже активна и автоматически калибрует положение часов."
+                : "1. Нажмите «Открыть»\n"
+                        + "2. Перейдите в «Установленные сервисы» → AOD\n"
+                        + "3. Включите сервис (если закрыто: «Сведения о приложении» → ⋮ → «Разрешить ограниченные настройки»)";
+        new AlertDialog.Builder(this)
+                .setTitle("Accessibility Service")
+                .setMessage(msg)
+                .setPositiveButton("Открыть", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Exception e) {
+                            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
     }
 
     private void copyToClipboard(String label, String text) {
@@ -943,10 +979,14 @@ public class MainActivity extends Activity {
 
         final boolean hasShizuku = SystemBridge.isShizukuInstalled(this);
         String msg = hasShizuku
-                ? "Shizuku найден на телефоне! Нажмите «Открыть Shizuku» — команда автоматически скопируется в буфер обмена.\n\n"
-                        + "Команда:\n" + SystemBridge.SHIZUKU_CMD
-                : "Выдайте разрешение один раз через Shizuku или Беспроводную отладку (root не нужен).\n\n"
-                        + "Команда ADB:\n" + SystemBridge.GRANT_CMD;
+                ? "1. Нажмите «Открыть Shizuku» (команда скопируется сама)\n"
+                        + "2. Вставьте команду в терминал Shizuku и запустите\n"
+                        + "3. Вернитесь сюда — статус станет зелёным\n\n"
+                        + SystemBridge.SHIZUKU_CMD
+                : "1. Нажмите «Для разработчиков» и включите «Беспроводную отладку»\n"
+                        + "2. Вставьте скопированную команду в ADB / Termux\n"
+                        + "3. Вернитесь сюда — статус станет зелёным (сохраняется после перезагрузки)\n\n"
+                        + SystemBridge.GRANT_CMD;
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Быстрая настройка ADB / Shizuku")
