@@ -1,6 +1,7 @@
 package com.buddyapps.aod;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
@@ -35,6 +36,46 @@ final class SystemBridge {
             Diag.log(context, "Ошибка WRITE_SECURE_SETTINGS: " + e.getMessage());
             return false;
         }
+    }
+
+    static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
+
+    static boolean isShizukuInstalled(Context context) {
+        try {
+            context.getPackageManager().getPackageInfo(SHIZUKU_PKG, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static boolean launchShizuku(Context context) {
+        try {
+            Intent i = context.getPackageManager().getLaunchIntentForPackage(SHIZUKU_PKG);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(i);
+                return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    static boolean openDeveloperOptions(Context context) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(i);
+            return true;
+        } catch (Exception ignored) {
+            try {
+                Intent s = new Intent(Settings.ACTION_SETTINGS);
+                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(s);
+                return true;
+            } catch (Exception ignored2) {}
+        }
+        return false;
     }
 
     static int getSystemAodState(Context context) {

@@ -916,37 +916,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void copyToClipboard(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            Toast.makeText(this, "Команда скопирована", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void showSecurePermDialog() {
         boolean granted = SystemBridge.hasWriteSecureSettings(this);
-        String msg = granted
-                ? "Разрешение WRITE_SECURE_SETTINGS уже выдано. Приложение может автоматически отключать системный AOD."
-                : "Выдайте разрешение один раз через Shizuku или ADB (root не нужен):\n\n"
-                        + SystemBridge.GRANT_CMD
-                        + "\n\nВ терминале Shizuku / Termux-ADB:\n"
-                        + SystemBridge.SHIZUKU_CMD;
-        new AlertDialog.Builder(this)
-                .setTitle("ADB / Shizuku (WRITE_SECURE_SETTINGS)")
-                .setMessage(msg)
-                .setPositiveButton("Копировать ADB", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("adb", SystemBridge.GRANT_CMD));
-                            Toast.makeText(MainActivity.this, "Команда скопирована", Toast.LENGTH_SHORT).show();
+        if (granted) {
+            new AlertDialog.Builder(this)
+                    .setTitle("ADB / Shizuku активен")
+                    .setMessage("Разрешение WRITE_SECURE_SETTINGS уже выдано. Вы можете автоматически выключать системный AOD прямо из приложения (сохраняется после перезагрузки).")
+                    .setPositiveButton("Отключить системный AOD", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            SystemBridge.setSystemAodEnabled(MainActivity.this, false);
+                            refresh();
                         }
-                    }
-                })
-                .setNeutralButton("Копировать Shizuku", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("shizuku", SystemBridge.SHIZUKU_CMD));
-                            Toast.makeText(MainActivity.this, "Команда скопирована", Toast.LENGTH_SHORT).show();
-                        }
-                    }
-                })
-                .setNegativeButton("Закрыть", null)
-                .show();
+                    })
+                    .setNegativeButton("ОК", null)
+                    .show();
+            return;
+        }
+
+        final boolean hasShizuku = SystemBridge.isShizukuInstalled(this);
+        String msg = hasShizuku
+                ? "Shizuku найден на телефоне! Нажмите «Открыть Shizuku» — команда автоматически скопируется в буфер обмена.\n\n"
+                        + "Команда:\n" + SystemBridge.SHIZUKU_CMD
+                : "Выдайте разрешение один раз через Shizuku или Беспроводную отладку (root не нужен).\n\n"
+                        + "Команда ADB:\n" + SystemBridge.GRANT_CMD;
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Быстрая настройка ADB / Shizuku")
+                .setMessage(msg);
+
+        if (hasShizuku) {
+            b.setPositiveButton("Открыть Shizuku", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    copyToClipboard("shizuku", SystemBridge.SHIZUKU_CMD);
+                    SystemBridge.launchShizuku(MainActivity.this);
+                }
+            });
+        } else {
+            b.setPositiveButton("Для разработчиков", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    copyToClipboard("adb", SystemBridge.GRANT_CMD);
+                    SystemBridge.openDeveloperOptions(MainActivity.this);
+                }
+            });
+        }
+
+        b.setNeutralButton("Копировать ADB", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface dialog, int which) {
+                copyToClipboard("adb", SystemBridge.GRANT_CMD);
+            }
+        });
+        b.setNegativeButton("Закрыть", null);
+        b.show();
     }
 
     private void toggleSystemAod() {
