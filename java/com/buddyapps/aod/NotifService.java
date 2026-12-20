@@ -14,6 +14,7 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
@@ -41,6 +42,9 @@ public class NotifService extends NotificationListenerService {
         public String pkg, title, artist;
         public Bitmap art;
         public boolean playing;
+        public long durationMs;
+        public long positionMs;
+        public long positionTimeElapsed;
     }
 
     static volatile List<Item> items = new ArrayList<>();
@@ -132,6 +136,12 @@ public class NotifService extends NotificationListenerService {
             if (info.art == null) info.art = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
             PlaybackState st = chosen.getPlaybackState();
             info.playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+            info.durationMs = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            if (st != null) {
+                info.positionMs = st.getPosition();
+                info.positionTimeElapsed = st.getLastPositionUpdateTime();
+                if (info.positionTimeElapsed <= 0) info.positionTimeElapsed = SystemClock.elapsedRealtime();
+            }
             media = info;
         } catch (Exception e) { media = null; activeController = null; }
     }

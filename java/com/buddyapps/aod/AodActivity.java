@@ -30,6 +30,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -1231,6 +1232,40 @@ public class AodActivity extends Activity implements SensorEventListener {
             artist.setMaxLines(1);
             artist.setEllipsize(TextUtils.TruncateAt.END);
             textCol.addView(artist);
+        }
+
+        if (m.durationMs > 0) {
+            long pos = m.positionMs;
+            if (m.playing && m.positionTimeElapsed > 0) {
+                pos += Math.max(0L, SystemClock.elapsedRealtime() - m.positionTimeElapsed);
+            }
+            float frac = Math.max(0f, Math.min(1f, (float) pos / (float) m.durationMs));
+
+            FrameLayout track = new FrameLayout(this);
+            track.setBackground(glassBackground(0x33FFFFFF, 2, false));
+            View fill = new View(this);
+            fill.setBackground(glassBackground(0xEBFFFFFF, 2, false));
+            FrameLayout.LayoutParams trackLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+            LinearLayout.LayoutParams wrapTrackLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+            wrapTrackLp.topMargin = dp(6);
+            textCol.addView(track, wrapTrackLp);
+            final FrameLayout tRef = track;
+            final View fRef = fill;
+            final float fracFinal = frac;
+            track.addView(fill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+            track.post(new Runnable() {
+                @Override
+                public void run() {
+                    int w = tRef.getWidth();
+                    if (w > 0) {
+                        ViewGroup.LayoutParams flp = fRef.getLayoutParams();
+                        flp.width = Math.max(dp(4), (int) (w * fracFinal));
+                        fRef.setLayoutParams(flp);
+                    }
+                }
+            });
         }
         card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
