@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
     private TextView dimLevelValue;
     private IosSwitch showWidgetsSwitch;
     private static final String[] FONT_LABELS = {"Жирный", "Средний", "Тонкий", "Классик"};
+    private static final String[] SIZE_LABELS = {"Обычный", "Высокий", "Максимальный"};
+    private TextView clockSizeValue;
     private static final String[] COLOR_LABELS = {"Белый", "Ледяной", "Золотой", "Коралл"};
     private static final String[] DIM_LABELS = {"Очень темно", "Баланс", "Светлее"};
     private static final int[] LOW_BAT_VALUES = {0, 10, 15, 20};
@@ -317,6 +319,11 @@ public class MainActivity extends Activity {
         clockFontValue = addValueRow(lockCard, "Шрифт часов", FONT_LABELS[0],
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { chooseClockFont(); }
+                });
+        addDivider(lockCard);
+        clockSizeValue = addValueRow(lockCard, "Размер часов", SIZE_LABELS[2],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseClockSize(); }
                 });
         addDivider(lockCard);
         clockColorValue = addValueRow(lockCard, "Цвет часов", COLOR_LABELS[0],
@@ -736,6 +743,22 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void chooseClockSize() {
+        int current = Math.max(0, Math.min(SIZE_LABELS.length - 1, AodService.getClockSizePreset(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("Размер часов")
+                .setSingleChoiceItems(SIZE_LABELS, current, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AodService.setClockSizePreset(MainActivity.this, which);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void chooseClockColor() {
         int current = Math.max(0, Math.min(COLOR_LABELS.length - 1, AodService.getClockColor(this)));
         new AlertDialog.Builder(this)
@@ -1106,6 +1129,10 @@ public class MainActivity extends Activity {
         if (clockFontValue != null) {
             int f = Math.max(0, Math.min(FONT_LABELS.length - 1, AodService.getClockFont(this)));
             clockFontValue.setText(FONT_LABELS[f]);
+        }
+        if (clockSizeValue != null) {
+            int s = Math.max(0, Math.min(SIZE_LABELS.length - 1, AodService.getClockSizePreset(this)));
+            clockSizeValue.setText(SIZE_LABELS[s]);
         }
         if (clockColorValue != null) {
             int c = Math.max(0, Math.min(COLOR_LABELS.length - 1, AodService.getClockColor(this)));

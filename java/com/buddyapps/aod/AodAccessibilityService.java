@@ -75,9 +75,13 @@ public class AodAccessibilityService extends AccessibilityService {
             Rect foundClock = findClockNode(root, screenH);
             if (foundClock != null && foundClock.height() > 20) {
                 float topRatio = (float) foundClock.top / (float) screenH;
+                float heightRatio = (float) foundClock.height() / (float) screenH;
                 if (topRatio >= 0.04f && topRatio <= 0.45f) {
                     AodService.setDetectedClockTopRatio(this, topRatio);
-                    Diag.log(this, "Часы системы найдены: top=" + Math.round(topRatio * 100) + "%");
+                    if (heightRatio >= 0.06f && heightRatio <= 0.35f) {
+                        AodService.setDetectedClockHeightRatio(this, heightRatio);
+                    }
+                    Diag.log(this, "Часы системы: top=" + Math.round(topRatio * 100) + "% h=" + Math.round(heightRatio * 100) + "%");
                 }
             }
         } catch (Exception ignored) {

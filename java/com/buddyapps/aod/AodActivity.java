@@ -487,8 +487,8 @@ public class AodActivity extends Activity implements SensorEventListener {
                 portraitClock.animate().cancel();
                 portraitClock.animate()
                         .alpha(bright ? 1f : 0.74f)
-                        .scaleX(bright ? 0.812f : 0.80f)
-                        .scaleY(bright ? 1.238f : 1.22f)
+                        .scaleX(bright ? 0.752f : 0.74f)
+                        .scaleY(bright ? 1.44f : 1.42f)
                         .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
@@ -572,6 +572,20 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (portraitClock != null) {
             portraitClock.setTypeface(clockTf);
             portraitClock.setTextColor(clockColor);
+            int sz = AodService.getClockSizePreset(this);
+            if (sz == 0) {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 102);
+                portraitClock.setScaleX(0.92f);
+                portraitClock.setScaleY(1.06f);
+            } else if (sz == 1) {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 116);
+                portraitClock.setScaleX(0.80f);
+                portraitClock.setScaleY(1.24f);
+            } else {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 128);
+                portraitClock.setScaleX(0.74f);
+                portraitClock.setScaleY(1.42f);
+            }
         }
         if (portraitDate != null) {
             portraitDate.setTextColor((clockColor & 0x00FFFFFF) | 0xD9000000);
@@ -738,9 +752,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         // Dominant iOS Lock Screen clock
         portraitClock = new TextView(this);
         portraitClock.setTextColor(0xF5FFFFFF);
-        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 114);
-        portraitClock.setScaleX(0.80f);
-        portraitClock.setScaleY(1.22f);
+        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 128);
+        portraitClock.setScaleX(0.74f);
+        portraitClock.setScaleY(1.42f);
         portraitClock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         portraitClock.setFontFeatureSettings("tnum");
         portraitClock.setLetterSpacing(-0.04f);
@@ -813,6 +827,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         homeBar.setBackground(glassBackground(0x55FFFFFF, 3, false));
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(134), dp(4));
         barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        homeBar.setVisibility(View.GONE);
         portraitContent.addView(homeBar, barLp);
 
         root.addView(portraitContent, new FrameLayout.LayoutParams(
@@ -1607,7 +1622,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void animateClockView(View clock) {
         if (clock == null || clock.getVisibility() != View.VISIBLE) return;
         float restY = clock.getTranslationY();
-        float targetScaleY = (clock == portraitClock) ? 1.22f : 1f;
+        float targetScaleY = (clock == portraitClock) ? 1.42f : 1f;
         clock.animate().cancel();
         clock.setAlpha(0.84f);
         clock.setScaleX(0.975f);
@@ -1640,7 +1655,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         if (portraitClock != null) portraitClock.setText(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", locale).format(now));
         if (portraitDate != null) {
-            String d = new SimpleDateFormat("EEEE, d MMMM", locale).format(now);
+            String d = new SimpleDateFormat("EEE, d MMM", locale).format(now);
             if (d.length() > 1) d = Character.toUpperCase(d.charAt(0)) + d.substring(1);
             portraitDate.setText(d);
         }

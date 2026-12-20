@@ -81,6 +81,10 @@ public class AodService extends Service {
     static void setAutoAdaptEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("auto_adapt_system", v).apply(); }
     static float getDetectedClockTopRatio(Context context) { return prefs(context).getFloat("detected_clock_top_ratio", -1f); }
     static void setDetectedClockTopRatio(Context context, float r) { prefs(context).edit().putFloat("detected_clock_top_ratio", r).apply(); }
+    static float getDetectedClockHeightRatio(Context context) { return prefs(context).getFloat("detected_clock_height_ratio", -1f); }
+    static void setDetectedClockHeightRatio(Context context, float r) { prefs(context).edit().putFloat("detected_clock_height_ratio", r).apply(); }
+    static int getClockSizePreset(Context context) { return prefs(context).getInt("clock_size_preset", 2); }
+    static void setClockSizePreset(Context context, int p) { prefs(context).edit().putInt("clock_size_preset", p).apply(); }
 
     static boolean isBatteryTooLow(Context context) {
         int cutoff = getLowBatteryThreshold(context);
