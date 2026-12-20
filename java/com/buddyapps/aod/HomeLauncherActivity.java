@@ -34,6 +34,7 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -124,6 +125,8 @@ public class HomeLauncherActivity extends Activity {
     private boolean editMode = false;
     private AppEntry selectedForSwap = null;
     private TextView doneEditPill;
+    private long lastAppLaunchMs = 0L;
+    private final LruCache<String, Drawable> iconCache = new LruCache<String, Drawable>(120);
 
     private final BroadcastReceiver pkgReceiver = new BroadcastReceiver() {
         @Override
@@ -182,7 +185,7 @@ public class HomeLauncherActivity extends Activity {
         View scrim = new View(this);
         GradientDrawable sg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { 0x33000000, 0x1A000000, 0x55000000 });
+                new int[] { 0x66000000, 0x00000000, 0x00000000, 0x80000000 });
         scrim.setBackground(sg);
         root.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -218,7 +221,7 @@ public class HomeLauncherActivity extends Activity {
                     float dx = ev.getX() - downX;
                     float dy = ev.getY() - downY;
                     if (Math.abs(dx) > dp(12)) dragging = true;
-                    if (!dragging && dy > dp(68) && Math.abs(dy) > Math.abs(dx) * 1.6f) {
+                    if (!dragging && dy > dp(32) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
                         if (spotlightOverlay != null && spotlightOverlay.getVisibility() != View.VISIBLE) {
                             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                             openSpotlight();
@@ -299,16 +302,17 @@ public class HomeLauncherActivity extends Activity {
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
         dockRow.setGravity(Gravity.CENTER);
         dockRow.setPadding(dp(14), dp(12), dp(14), dp(12));
+        int hMargin = Math.round(getResources().getDisplayMetrics().widthPixels * 0.055f);
         GradientDrawable dockBg = new GradientDrawable();
-        dockBg.setColor(0x402C2C2E);
-        dockBg.setCornerRadius(dp(30));
-        dockBg.setStroke(dp(1), 0x26FFFFFF);
+        dockBg.setColor(0xCC1C1C1E);
+        dockBg.setCornerRadius(dp(28));
+        dockBg.setStroke(dp(1), 0x22FFFFFF);
         dockRow.setBackground(dockBg);
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dockLp.leftMargin = dp(14);
-        dockLp.rightMargin = dp(14);
-        dockLp.bottomMargin = dp(12);
+        dockLp.leftMargin = hMargin;
+        dockLp.rightMargin = hMargin;
+        dockLp.bottomMargin = dp(8);
         homeLayer.addView(dockRow, dockLp);
 
         root.addView(homeLayer);
@@ -467,7 +471,11 @@ public class HomeLauncherActivity extends Activity {
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
         inputRow.setPadding(dp(14), dp(8), dp(10), dp(8));
-        inputRow.setBackground(glassCardBg(0xFF2C2C2E));
+        GradientDrawable spotInBg = new GradientDrawable();
+        spotInBg.setColor(0xFF1C1C1E);
+        spotInBg.setCornerRadius(dp(22));
+        spotInBg.setStroke(dp(1), 0x22FFFFFF);
+        inputRow.setBackground(spotInBg);
 
         spotlightInput = new EditText(this);
         spotlightInput.setHint("Поиск приложений");
@@ -620,7 +628,13 @@ public class HomeLauncherActivity extends Activity {
             e.label = lbl == null ? pkg : lbl.toString();
             e.pkg = pkg;
             e.cls = ri.activityInfo.name;
-            e.icon = ri.loadIcon(pm);
+            String iconKey = pkg + "/" + e.cls;
+            Drawable cached = iconCache.get(iconKey);
+            if (cached == null) {
+                cached = ri.loadIcon(pm);
+                if (cached != null) iconCache.put(iconKey, cached);
+            }
+            e.icon = cached;
             e.isSystem = (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
             allApps.add(e);
         }
@@ -820,7 +834,8 @@ public class HomeLauncherActivity extends Activity {
 
             GridLayout grid = new GridLayout(this);
             grid.setColumnCount(COLS);
-            grid.setPadding(dp(12), dp(4), dp(12), dp(8));
+            int ghMargin = Math.round(screenW * 0.055f);
+            grid.setPadding(ghMargin, dp(4), ghMargin, dp(8));
 
             for (AppEntry app : chunks.get(p)) {
                 View tile = buildAppTile(app, true);
@@ -876,13 +891,15 @@ public class HomeLauncherActivity extends Activity {
     private void updateDots() {
         dotsRow.removeAllViews();
         if (pageCount <= 1) return;
-        for (int i = 0; i < pageCount; i++) {
+        int maxDots = Math.min(9, pageCount);
+        int activeDot = Math.min(currentPage, maxDots - 1);
+        for (int i = 0; i < maxDots; i++) {
             View d = new View(this);
             GradientDrawable gd = new GradientDrawable();
             gd.setShape(GradientDrawable.OVAL);
-            gd.setColor(i == currentPage ? 0xFFFFFFFF : 0x55FFFFFF);
+            gd.setColor(i == activeDot ? 0xFFFFFFFF : 0x66FFFFFF);
             d.setBackground(gd);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(7), dp(7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(6), dp(6));
             lp.leftMargin = dp(4);
             lp.rightMargin = dp(4);
             dotsRow.addView(d, lp);
@@ -901,24 +918,24 @@ public class HomeLauncherActivity extends Activity {
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable iconBg = new GradientDrawable();
         iconBg.setColor(0x22000000);
-        iconBg.setCornerRadius(Math.round(iconSize * 0.22f));
+        iconBg.setCornerRadius(Math.round(iconSize * 0.225f));
         iv.setBackground(iconBg);
-        clipSquircle(iv, Math.round(iconSize * 0.22f));
+        clipSquircle(iv, Math.round(iconSize * 0.225f));
         tile.addView(iv, new LinearLayout.LayoutParams(iconSize, iconSize));
 
         if (showLabel) {
             TextView tv = new TextView(this);
             tv.setText(app.label);
-            tv.setTextColor(0xF5FFFFFF);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
             tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             tv.setGravity(Gravity.CENTER);
             tv.setMaxLines(1);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setShadowLayer(4f, 0f, 1.5f, 0x99000000);
+            tv.setShadowLayer(2f, 0f, 1f, 0x80000000);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tlp.topMargin = dp(5);
+            tlp.topMargin = dp(4);
             tile.addView(tv, tlp);
         }
 
@@ -1103,6 +1120,9 @@ public class HomeLauncherActivity extends Activity {
     }
 
     private void launchAppFromView(AppEntry app, View anchor) {
+        long now = System.currentTimeMillis();
+        if (now - lastAppLaunchMs < 300L) return;
+        lastAppLaunchMs = now;
         try {
             Intent i = new Intent(Intent.ACTION_MAIN);
             i.addCategory(Intent.CATEGORY_LAUNCHER);
