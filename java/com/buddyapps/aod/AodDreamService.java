@@ -1,11 +1,19 @@
 package com.buddyapps.aod;
 
-import android.service.dreams.DreamService;
+import android.app.AlarmManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Typeface;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.service.dreams.DreamService;
+import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -17,27 +25,26 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-/** A system-managed charging screensaver for StandBy-compatible devices. */
-public class AodDreamService extends DreamService {
+/** iOS StandBy-inspired system screensaver with red night-mode hysteresis and next alarm. */
+public class AodDreamService extends DreamService implements SensorEventListener {
+
+    private static final float NIGHT_ENTER_LUX = 3.0f;
+    private static final float NIGHT_EXIT_LUX = 10.0f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private SensorManager sensorManager;
+    private Sensor lightSensor;
     private LinearLayout content;
-    private TextView clock;
-    private TextView date;
-    private TextView battery;
+    private TextView dateView, clockView, metaView;
+    private boolean isNightRed = false;
     private long lastShiftSlot = -1L;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (AodService.isSleepTime(AodDreamService.this)) {
-                Diag.log(AodDreamService.this, "расписание сна — заставка остановлена");
-                finish();
-                return;
-            }
+            if (AodService.isSleepTime(AodDreamService.this)) { finish(); return; }
             updateContent();
             shiftContent();
-            long untilNextMinute = 60000L - (System.currentTimeMillis() % 60000L);
-            handler.postDelayed(this, Math.max(1000L, untilNextMinute));
+            handler.postDelayed(this, Math.max(1000L, 60000L - (System.currentTimeMillis() % 60000L)));
         }
     };
 
@@ -53,81 +60,109 @@ public class AodDreamService extends DreamService {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(24), dp(24), dp(24), dp(24));
+        content.setPadding(dp(28), dp(24), dp(28), dp(24));
 
-        date = new TextView(this);
-        date.setTextColor(0xBFFFFFFF);
-        date.setTextSize(20);
-        date.setGravity(Gravity.CENTER);
-        content.addView(date, matchWrap());
+        dateView = new TextView(this);
+        dateView.setTextSize(22);
+        dateView.setGravity(Gravity.CENTER);
+        dateView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        dateView.setLetterSpacing(0.02f);
+        content.addView(dateView, matchWrap());
 
-        clock = new TextView(this);
-        clock.setTextColor(0xF2FFFFFF);
-        clock.setTextSize(92);
-        clock.setGravity(Gravity.CENTER);
-        clock.setTypeface(android.graphics.Typeface.create("sans-serif-light", 0));
-        content.addView(clock, matchWrap());
+        clockView = new TextView(this);
+        clockView.setTextSize(116);
+        clockView.setGravity(Gravity.CENTER);
+        clockView.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        clockView.setFontFeatureSettings("tnum");
+        clockView.setLetterSpacing(-0.04f);
+        clockView.setIncludeFontPadding(false);
+        content.addView(clockView, matchWrap());
 
-        battery = new TextView(this);
-        battery.setTextColor(0xAFFFFFFF);
-        battery.setTextSize(18);
-        battery.setGravity(Gravity.CENTER);
-        content.addView(battery, matchWrap());
+        metaView = new TextView(this);
+        metaView.setTextSize(18);
+        metaView.setGravity(Gravity.CENTER);
+        metaView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        metaView.setPadding(0, dp(8), 0, 0);
+        content.addView(metaView, matchWrap());
 
         root.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager != null) lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+        applyPalette();
         updateContent();
     }
 
-    @Override
-    public void onDreamingStarted() {
+    @Override public void onDreamingStarted() {
         super.onDreamingStarted();
+        if (sensorManager != null && lightSensor != null && AodService.isNightModeEnabled(this))
+            sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
 
-    @Override
-    public void onDreamingStopped() {
+    @Override public void onDreamingStopped() {
         handler.removeCallbacks(tick);
+        if (sensorManager != null) sensorManager.unregisterListener(this);
         super.onDreamingStopped();
     }
 
-    @Override
-    public void onDetachedFromWindow() {
+    @Override public void onDetachedFromWindow() {
         handler.removeCallbacks(tick);
+        if (sensorManager != null) sensorManager.unregisterListener(this);
         super.onDetachedFromWindow();
+    }
+
+    @Override public void onSensorChanged(SensorEvent event) {
+        if (event == null || event.sensor.getType() != Sensor.TYPE_LIGHT) return;
+        float lux = event.values[0];
+        if (!isNightRed && lux < NIGHT_ENTER_LUX) { isNightRed = true; applyPalette(); }
+        else if (isNightRed && lux > NIGHT_EXIT_LUX) { isNightRed = false; applyPalette(); }
+    }
+
+    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    private void applyPalette() {
+        clockView.setTextColor(isNightRed ? 0xFFD9261C : 0xF2FFFFFF);
+        dateView.setTextColor(isNightRed ? 0xB3D9261C : 0xBFFFFFFF);
+        metaView.setTextColor(isNightRed ? 0x99D9261C : 0xA6FFFFFF);
     }
 
     private void updateContent() {
         Date now = Calendar.getInstance().getTime();
-        boolean hour24 = android.text.format.DateFormat.is24HourFormat(this);
-        clock.setText(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", Locale.getDefault()).format(now));
-        date.setText(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now));
-        Intent batteryStatus = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (batteryStatus != null) {
-            int level = batteryStatus.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = batteryStatus.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-            int percent = level >= 0 && scale > 0 ? Math.round(level * 100f / scale) : -1;
-            battery.setText(percent >= 0 ? percent + "%" : "");
+        boolean hour24 = DateFormat.is24HourFormat(this);
+        clockView.setText(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", Locale.getDefault()).format(now));
+        dateView.setText(new SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(now).toUpperCase(Locale.getDefault()));
+        StringBuilder meta = new StringBuilder();
+        Intent bs = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (bs != null) {
+            int level = bs.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = bs.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            if (level >= 0 && scale > 0) meta.append(Math.round(level * 100f / scale)).append("%");
         }
+        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        if (am != null && am.getNextAlarmClock() != null) {
+            if (meta.length() > 0) meta.append("   •   ");
+            meta.append("⏰ ").append(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm a", Locale.getDefault())
+                    .format(new Date(am.getNextAlarmClock().getTriggerTime())));
+        }
+        metaView.setText(meta.toString());
     }
 
     private void shiftContent() {
-        long slot = System.currentTimeMillis() / 300000L;
+        if (!AodService.isBurnInProtectionEnabled(this)) return;
+        long slot = System.currentTimeMillis() / 60000L;
         if (slot == lastShiftSlot) return;
         lastShiftSlot = slot;
         int step = (int) (slot % 9L);
-        content.setTranslationX((step % 3 - 1) * 2f);
-        content.setTranslationY((step / 3 - 1) * 2f);
+        content.animate().translationX((step % 3 - 1) * dp(2)).translationY((step / 3 - 1) * dp(2)).setDuration(800).start();
     }
 
     private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    private int dp(float value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
-    }
+    private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 }

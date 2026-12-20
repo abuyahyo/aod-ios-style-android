@@ -2,11 +2,13 @@ package com.buddyapps.aod;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -14,6 +16,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -28,7 +31,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -52,18 +58,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Always-On Display Activity:
- * 1. Portrait: dimmed iOS lock screen (wallpaper, date, clock, widgets, notifications, flashlight, camera).
- * 2. StandBy: Activated when charging and horizontal (dual widgets: big stacked/digital clock + calendar & status),
- *    with automatic red night mode in the dark.
+ * iOS-inspired Always-On Display Activity:
+ * 1. Portrait: dimmed lock screen (wallpaper, date, clock, widgets, Now Playing card, grouped notifications, flashlight, camera).
+ * 2. StandBy: landscape charging mode with 3 clock styles (Stacked Duo / Analog Minimal / Wide Digital)
+ *    + calendar & status widgets, with hysteresis-protected red night mode.
  */
 public class AodActivity extends Activity implements SensorEventListener {
 
     public static volatile boolean showing = false;
     public static volatile long lastDismiss = 0L;
 
-    private static final float DIM = 0.10f;
+    private static final float DIM = 0.06f;
     private static final float BRIGHT = 0.85f;
+    private static final float NIGHT_ENTER_LUX = 3.0f;
+    private static final float NIGHT_EXIT_LUX = 10.0f;
     private static final long WAKE_TRANSITION_MS = 380L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -76,18 +84,20 @@ public class AodActivity extends Activity implements SensorEventListener {
     private TextView portraitDate;
     private TextView portraitBatteryValue;
     private TextView portraitAlarmValue;
+    private LinearLayout mediaBox;
     private LinearLayout notifBox;
 
     // StandBy UI
     private LinearLayout standByContent;
     private LinearLayout clockWidgetBox;
+    private LinearLayout stackedClockBox;
+    private AnalogClockView analogClock;
+    private LinearLayout wideClockBox;
     private TextView standByHour;
     private TextView standByMin;
     private TextView standByClockWide;
     private TextView standByClockWideDate;
     private TextView standByClockWideSec;
-    private LinearLayout wideClockBox;
-    private LinearLayout stackedClockBox;
 
     // StandBy right widgets
     private LinearLayout calCard;
@@ -108,14 +118,14 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean requestedLandscape = false;
     private boolean isNightMode = false;
     private boolean forceStandByPreview = false;
-    private int standByClockStyle = 0; // 0 = Stacked, 1 = Wide
+    private int standByClockStyle = 0; // 0 = Stacked, 1 = Analog, 2 = Wide
 
     private boolean brightened = false;
     private boolean onScreen = false;
     private boolean covered = false;
     private boolean faceDown = false;
     private int faceDownSamples = 0;
-    private long lastBurnInShiftMinute = -1L;
+    private long lastBurnInShiftSlot = -1L;
     private int batteryPct = -1;
     private boolean batteryIsCharging = false;
 
@@ -127,14 +137,12 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean torchOn;
     private String torchId;
     private CameraManager cameraManager;
-    private GradientDrawable scrimDrawable;
-
 
     private final Runnable dimAgain = new Runnable() {
         @Override
         public void run() {
             brightened = false;
-            if (!isFinishing() && !covered) {
+            if (!isFinishing() && !covered && !faceDown) {
                 animateBrightness(DIM, WAKE_TRANSITION_MS);
                 applyWallpaperMood(false);
             }
@@ -208,10 +216,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     };
 
     private long nextTickDelay() {
-        // Only the optional wide StandBy clock shows seconds. The lock screen and
-        // other clock styles need minute updates, which cuts needless wakeups.
-        if (isStandBy && standByClockWideSec != null
-                && standByClockWideSec.getVisibility() == View.VISIBLE) {
+        if (isStandBy && wideClockBox != null && wideClockBox.getVisibility() == View.VISIBLE) {
             return 1000L;
         }
         long untilNextMinute = 60000L - (System.currentTimeMillis() % 60000L);
@@ -222,7 +227,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         forceStandByPreview = getIntent().getBooleanExtra("preview_standby", false);
-        Diag.log(this, "AOD показан (режим " + (forceStandByPreview ? "StandBy предпросмотр" : "стандарт") + ")");
+        standByClockStyle = AodService.getStandByStyle(this);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
@@ -231,7 +236,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         getWindow().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -244,17 +249,14 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         checkInitialBattery();
         buildUi();
-
+        applyStandByClockStyle();
         initOrientationListener();
     }
 
     private void checkInitialBattery() {
         try {
-            IntentFilter ifilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-            Intent batteryStatus = registerReceiver(null, ifilter);
-            if (batteryStatus != null) {
-                updateBatteryFromIntent(batteryStatus);
-            }
+            Intent batteryStatus = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (batteryStatus != null) updateBatteryFromIntent(batteryStatus);
         } catch (Exception ignored) {
         }
     }
@@ -262,9 +264,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void updateBatteryFromIntent(Intent intent) {
         int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        if (level >= 0 && scale > 0) {
-            batteryPct = Math.round(level * 100f / scale);
-        }
+        if (level >= 0 && scale > 0) batteryPct = Math.round(level * 100f / scale);
         int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
         batteryIsCharging = (status == BatteryManager.BATTERY_STATUS_CHARGING
                 || status == BatteryManager.BATTERY_STATUS_FULL);
@@ -300,12 +300,11 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void evaluateMode() {
         boolean standByAllowed = AodService.isStandByEnabled(this);
         boolean shouldBeStandBy = forceStandByPreview || (standByAllowed && isCharging && isLandscape);
-        boolean useLandscape = forceStandByPreview || (standByAllowed && isCharging && isLandscape);
-        if (useLandscape != requestedLandscape) {
-            requestedLandscape = useLandscape;
-            setRequestedOrientation(useLandscape
-                    ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (shouldBeStandBy != requestedLandscape) {
+            requestedLandscape = shouldBeStandBy;
+            setRequestedOrientation(shouldBeStandBy
+                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
         if (shouldBeStandBy != isStandBy) {
             isStandBy = shouldBeStandBy;
@@ -314,30 +313,23 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void applyModeSwitch() {
-        View incoming = isStandBy ? standByContent : portraitContent;
-        View outgoing = isStandBy ? portraitContent : standByContent;
+        final View incoming = isStandBy ? standByContent : portraitContent;
+        final View outgoing = isStandBy ? portraitContent : standByContent;
         if (isStandBy) {
             if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.GONE);
             root.setBackgroundColor(Color.BLACK);
             portraitContent.setVisibility(View.VISIBLE);
             standByContent.setVisibility(View.VISIBLE);
             applyNightColors(isNightMode);
-            Diag.log(this, "режим StandBy активирован");
         } else {
             boolean showWall = AodService.isShowWallpaper(this);
-            if (showWall) {
-                if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.VISIBLE);
-                root.setBackgroundColor(Color.TRANSPARENT);
-            } else {
-                if (wallpaperScrim != null) wallpaperScrim.setVisibility(View.GONE);
-                root.setBackgroundColor(Color.BLACK);
-            }
+            if (wallpaperScrim != null) wallpaperScrim.setVisibility(showWall ? View.VISIBLE : View.GONE);
+            root.setBackgroundColor(showWall ? Color.TRANSPARENT : Color.BLACK);
             portraitContent.setVisibility(View.VISIBLE);
             standByContent.setVisibility(View.VISIBLE);
-            Diag.log(this, "режим Portrait AOD активирован");
         }
         updateClocksAndWidgets();
-        if (covered) {
+        if (covered || faceDown) {
             incoming.setAlpha(0f);
             outgoing.setAlpha(0f);
         } else {
@@ -351,10 +343,13 @@ public class AodActivity extends Activity implements SensorEventListener {
                     .setDuration(WAKE_TRANSITION_MS).start();
             outgoing.animate().cancel();
             outgoing.animate().alpha(0f).setInterpolator(new DecelerateInterpolator(2f))
-                    .setDuration(WAKE_TRANSITION_MS).withEndAction(() -> {
-                outgoing.setVisibility(View.GONE);
-                outgoing.setAlpha(1f);
-            }).start();
+                    .setDuration(WAKE_TRANSITION_MS).withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            outgoing.setVisibility(View.GONE);
+                            outgoing.setAlpha(1f);
+                        }
+                    }).start();
         }
     }
 
@@ -376,19 +371,16 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void preferLowestSupportedRefreshRate() {
         try {
-            android.view.Display display = getWindowManager().getDefaultDisplay();
-            android.view.Display.Mode[] modes = display.getSupportedModes();
+            Display display = getWindowManager().getDefaultDisplay();
+            Display.Mode[] modes = display.getSupportedModes();
             float lowest = Float.MAX_VALUE;
-            for (android.view.Display.Mode mode : modes) {
-                lowest = Math.min(lowest, mode.getRefreshRate());
-            }
+            for (Display.Mode mode : modes) lowest = Math.min(lowest, mode.getRefreshRate());
             if (lowest < Float.MAX_VALUE) {
                 WindowManager.LayoutParams lp = getWindow().getAttributes();
                 lp.preferredRefreshRate = lowest;
                 getWindow().setAttributes(lp);
             }
-        } catch (Exception e) {
-            Diag.log(this, "не удалось запросить низкую частоту обновления: " + e.getMessage());
+        } catch (Exception ignored) {
         }
     }
 
@@ -398,13 +390,10 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void addWallpaper(FrameLayout parent) {
-        // FLAG_SHOW_WALLPAPER lets Android draw its own wallpaper behind our
-        // transparent window. Reading the image directly is denied on Android 14+.
-        Diag.log(this, "фон рабочего стола берётся напрямую из системы");
         wallpaperScrim = new View(this);
-        scrimDrawable = new GradientDrawable(
+        GradientDrawable scrimDrawable = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x80000000, 0x9A000000, 0xC4000000});
+                new int[]{0x90000000, 0xAA000000, 0xCE000000});
         wallpaperScrim.setBackground(scrimDrawable);
         wallpaperScrim.setAlpha(1f);
         parent.addView(wallpaperScrim, new FrameLayout.LayoutParams(
@@ -414,7 +403,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void applyWallpaperMood(boolean bright) {
         if (wallpaperScrim != null) {
             wallpaperScrim.animate().cancel();
-            wallpaperScrim.animate().alpha(bright ? 0.28f : 1f)
+            wallpaperScrim.animate().alpha(bright ? 0.30f : 1f)
                     .setInterpolator(new DecelerateInterpolator(2f))
                     .setDuration(WAKE_TRANSITION_MS).start();
         }
@@ -430,14 +419,17 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         setContentView(root);
         root.setAlpha(0f);
-        root.post(() -> root.animate().alpha(1f).setDuration(420L).start());
+        root.post(new Runnable() {
+            @Override
+            public void run() {
+                root.animate().alpha(1f).setDuration(380L).start();
+            }
+        });
 
         final GestureDetector gestures = new GestureDetector(this,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
-                    public boolean onDown(MotionEvent e) {
-                        return true;
-                    }
+                    public boolean onDown(MotionEvent e) { return true; }
 
                     @Override
                     public boolean onSingleTapUp(MotionEvent e) {
@@ -461,19 +453,24 @@ public class AodActivity extends Activity implements SensorEventListener {
                     }
                 });
 
-        root.setOnTouchListener((v, event) -> gestures.onTouchEvent(event));
+        root.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                return gestures.onTouchEvent(event);
+            }
+        });
     }
 
     private void buildPortraitUi() {
         portraitContent = new LinearLayout(this);
         portraitContent.setOrientation(LinearLayout.VERTICAL);
         portraitContent.setGravity(Gravity.CENTER_HORIZONTAL);
-        portraitContent.setPadding(dp(26), dp(30), dp(26), dp(30));
+        portraitContent.setPadding(dp(24), dp(30), dp(24), dp(28));
         portraitContent.addView(new Space(this), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.22f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.20f));
 
         LockIcon lock = new LockIcon(this);
-        portraitContent.addView(lock, new LinearLayout.LayoutParams(dp(17), dp(24)));
+        portraitContent.addView(lock, new LinearLayout.LayoutParams(dp(16), dp(22)));
 
         portraitDate = new TextView(this);
         portraitDate.setTextColor(0xE6FFFFFF);
@@ -483,14 +480,15 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitDate.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dateLp.topMargin = dp(12);
+        dateLp.topMargin = dp(10);
         portraitContent.addView(portraitDate, dateLp);
 
         portraitClock = new TextView(this);
         portraitClock.setTextColor(0xF2FFFFFF);
-        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 92);
+        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 94);
         portraitClock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        portraitClock.setLetterSpacing(-0.03f);
+        portraitClock.setFontFeatureSettings("tnum");
+        portraitClock.setLetterSpacing(-0.035f);
         portraitClock.setIncludeFontPadding(false);
         portraitClock.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(
@@ -502,20 +500,29 @@ public class AodActivity extends Activity implements SensorEventListener {
         cards.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams cardsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardsLp.topMargin = dp(22);
+        cardsLp.topMargin = dp(20);
         cardsLp.leftMargin = dp(4);
         cardsLp.rightMargin = dp(4);
         calendarWidget(cards);
         statusWidget(cards);
         portraitContent.addView(cards, cardsLp);
 
+        mediaBox = new LinearLayout(this);
+        mediaBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mediaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mediaLp.topMargin = dp(12);
+        mediaLp.leftMargin = dp(4);
+        mediaLp.rightMargin = dp(4);
+        portraitContent.addView(mediaBox, mediaLp);
+
         notifBox = new LinearLayout(this);
         notifBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams notifLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        notifLp.topMargin = dp(14);
-        notifLp.leftMargin = dp(6);
-        notifLp.rightMargin = dp(6);
+        notifLp.topMargin = dp(10);
+        notifLp.leftMargin = dp(4);
+        notifLp.rightMargin = dp(4);
         portraitContent.addView(notifBox, notifLp);
 
         portraitContent.addView(new Space(this), new LinearLayout.LayoutParams(
@@ -538,10 +545,11 @@ public class AodActivity extends Activity implements SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private GradientDrawable widgetBackground() {
+    private GradientDrawable glassBackground(int color, int radiusDp, boolean withStroke) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x2EFFFFFF);
-        bg.setCornerRadius(dp(22));
+        bg.setColor(color);
+        bg.setCornerRadius(dp(radiusDp));
+        if (withStroke) bg.setStroke(dp(1), 0x26FFFFFF);
         return bg;
     }
 
@@ -550,8 +558,8 @@ public class AodActivity extends Activity implements SensorEventListener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(16), dp(12), dp(16), dp(12));
-        box.setMinimumHeight(dp(88));
-        box.setBackground(widgetBackground());
+        box.setMinimumHeight(dp(86));
+        box.setBackground(glassBackground(0x28FFFFFF, 22, true));
 
         portraitCalWeekday = new TextView(this);
         portraitCalWeekday.setTextColor(0xFFFF453A);
@@ -566,12 +574,13 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitCalDay.setTextColor(0xF2FFFFFF);
         portraitCalDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
         portraitCalDay.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        portraitCalDay.setFontFeatureSettings("tnum");
         portraitCalDay.setIncludeFontPadding(false);
         box.addView(portraitCalDay);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.rightMargin = dp(7);
+        lp.rightMargin = dp(6);
         parent.addView(box, lp);
     }
 
@@ -580,15 +589,15 @@ public class AodActivity extends Activity implements SensorEventListener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(16), dp(12), dp(14), dp(12));
-        box.setMinimumHeight(dp(88));
-        box.setBackground(widgetBackground());
+        box.setMinimumHeight(dp(86));
+        box.setBackground(glassBackground(0x28FFFFFF, 22, true));
 
         box.addView(iconValueRow(Glyph.BELL, true));
         box.addView(iconValueRow(Glyph.BATTERY, false));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = dp(7);
+        lp.leftMargin = dp(6);
         parent.addView(box, lp);
     }
 
@@ -604,6 +613,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         val.setTextColor(0xF2FFFFFF);
         val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         val.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        val.setFontFeatureSettings("tnum");
         val.setSingleLine(true);
         LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -623,23 +633,26 @@ public class AodActivity extends Activity implements SensorEventListener {
         return row;
     }
 
-    private FrameLayout circleButton(boolean flash) {
+    private FrameLayout circleButton(final boolean flash) {
         FrameLayout wrap = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x38FFFFFF);
+        bg.setColor(0x34FFFFFF);
+        bg.setStroke(dp(1), 0x22FFFFFF);
         wrap.setBackground(bg);
         Glyph glyph = new Glyph(this, flash ? Glyph.FLASH : Glyph.CAMERA);
-        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(26), dp(26));
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(25), dp(25));
         glp.gravity = Gravity.CENTER;
         wrap.addView(glyph, glp);
-        wrap.setOnClickListener(v -> {
-            brighten();
-            if (flash) onFlashlight();
-            else openCamera();
+        wrap.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                brighten();
+                if (flash) onFlashlight();
+                else openCamera();
+            }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        wrap.setLayoutParams(lp);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
         if (flash) {
             flashlightBg = bg;
             flashlightGlyph = glyph;
@@ -647,7 +660,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         return wrap;
     }
 
-    /** iOS 17 StandBy layout: Split into 2 halves (Clock widget + Calendar/Status widgets). */
     private void buildStandByUi() {
         standByContent = new LinearLayout(this);
         standByContent.setOrientation(LinearLayout.HORIZONTAL);
@@ -656,21 +668,22 @@ public class AodActivity extends Activity implements SensorEventListener {
         standByContent.setWeightSum(2f);
         standByContent.setVisibility(View.GONE);
 
-        // LEFT HALF: StandBy Clock (Tap switches Stacked vs Wide)
+        // LEFT HALF: Clock widget (Tap cycles Stacked -> Analog -> Wide)
         clockWidgetBox = new LinearLayout(this);
         clockWidgetBox.setOrientation(LinearLayout.VERTICAL);
         clockWidgetBox.setGravity(Gravity.CENTER);
         clockWidgetBox.setPadding(dp(12), dp(12), dp(12), dp(12));
 
-        // Style 0: Stacked iOS StandBy clock (Hour on top, Minute on bottom)
+        // Style 0: Stacked Duo
         stackedClockBox = new LinearLayout(this);
         stackedClockBox.setOrientation(LinearLayout.VERTICAL);
         stackedClockBox.setGravity(Gravity.CENTER);
 
         standByHour = new TextView(this);
         standByHour.setTextColor(0xF2FFFFFF);
-        standByHour.setTextSize(TypedValue.COMPLEX_UNIT_SP, 84);
+        standByHour.setTextSize(TypedValue.COMPLEX_UNIT_SP, 90);
         standByHour.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        standByHour.setFontFeatureSettings("tnum");
         standByHour.setLetterSpacing(-0.04f);
         standByHour.setIncludeFontPadding(false);
         standByHour.setGravity(Gravity.CENTER);
@@ -678,19 +691,24 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         standByMin = new TextView(this);
         standByMin.setTextColor(0xF2FFFFFF);
-        standByMin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 84);
+        standByMin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 90);
         standByMin.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        standByMin.setFontFeatureSettings("tnum");
         standByMin.setLetterSpacing(-0.04f);
         standByMin.setIncludeFontPadding(false);
         standByMin.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams minLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        minLp.topMargin = -dp(12);
+        minLp.topMargin = -dp(14);
         stackedClockBox.addView(standByMin, minLp);
-
         clockWidgetBox.addView(stackedClockBox);
 
-        // Style 1: Wide digital clock
+        // Style 1: Analog Minimal
+        analogClock = new AnalogClockView(this);
+        analogClock.setVisibility(View.GONE);
+        clockWidgetBox.addView(analogClock, new LinearLayout.LayoutParams(dp(220), dp(220)));
+
+        // Style 2: Wide Digital
         wideClockBox = new LinearLayout(this);
         wideClockBox.setOrientation(LinearLayout.VERTICAL);
         wideClockBox.setGravity(Gravity.CENTER);
@@ -706,8 +724,9 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         standByClockWide = new TextView(this);
         standByClockWide.setTextColor(0xF2FFFFFF);
-        standByClockWide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 58);
+        standByClockWide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 62);
         standByClockWide.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        standByClockWide.setFontFeatureSettings("tnum");
         standByClockWide.setLetterSpacing(-0.03f);
         standByClockWide.setIncludeFontPadding(false);
         standByClockWide.setGravity(Gravity.CENTER);
@@ -716,17 +735,22 @@ public class AodActivity extends Activity implements SensorEventListener {
         standByClockWideSec = new TextView(this);
         standByClockWideSec.setTextColor(0x8CFFFFFF);
         standByClockWideSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        standByClockWideSec.setFontFeatureSettings("tnum");
         standByClockWideSec.setGravity(Gravity.CENTER);
         wideClockBox.addView(standByClockWideSec);
-
         clockWidgetBox.addView(wideClockBox);
 
-        // Switch clock style on tap
-        clockWidgetBox.setOnClickListener(v -> {
-            standByClockStyle = (standByClockStyle == 0) ? 1 : 0;
-            stackedClockBox.setVisibility(standByClockStyle == 0 ? View.VISIBLE : View.GONE);
-            wideClockBox.setVisibility(standByClockStyle == 1 ? View.VISIBLE : View.GONE);
-            brighten();
+        clockWidgetBox.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                standByClockStyle = (standByClockStyle + 1) % 3;
+                AodService.setStandByStyle(AodActivity.this, standByClockStyle);
+                applyStandByClockStyle();
+                updateClocksAndWidgets();
+                handler.removeCallbacks(tick);
+                handler.postDelayed(tick, nextTickDelay());
+                brighten();
+            }
         });
 
         LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
@@ -734,23 +758,19 @@ public class AodActivity extends Activity implements SensorEventListener {
         leftLp.rightMargin = dp(14);
         standByContent.addView(clockWidgetBox, leftLp);
 
-        // RIGHT HALF: 2 Stacked Cards (Calendar + Status/Battery/Alarm)
+        // RIGHT HALF: Calendar + Status Cards
         LinearLayout rightColumn = new LinearLayout(this);
         rightColumn.setOrientation(LinearLayout.VERTICAL);
         rightColumn.setGravity(Gravity.CENTER);
 
-        // Card 1: Calendar Widget
         calCard = new LinearLayout(this);
         calCard.setOrientation(LinearLayout.VERTICAL);
         calCard.setGravity(Gravity.CENTER_VERTICAL);
         calCard.setPadding(dp(20), dp(16), dp(20), dp(16));
-        GradientDrawable calBg = new GradientDrawable();
-        calBg.setColor(0x22FFFFFF);
-        calBg.setCornerRadius(dp(22));
-        calCard.setBackground(calBg);
+        calCard.setBackground(glassBackground(0x22FFFFFF, 22, true));
 
         calMonth = new TextView(this);
-        calMonth.setTextColor(0xFFFF453A); // iOS Red accent
+        calMonth.setTextColor(0xFFFF453A);
         calMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         calMonth.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         calMonth.setLetterSpacing(0.08f);
@@ -760,6 +780,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         calDay.setTextColor(0xF2FFFFFF);
         calDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         calDay.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        calDay.setFontFeatureSettings("tnum");
         calDay.setIncludeFontPadding(false);
         LinearLayout.LayoutParams dayLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -769,7 +790,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         calDayOfWeek = new TextView(this);
         calDayOfWeek.setTextColor(0xB3FFFFFF);
         calDayOfWeek.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        calDayOfWeek.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         calCard.addView(calDayOfWeek);
 
         LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
@@ -777,22 +797,17 @@ public class AodActivity extends Activity implements SensorEventListener {
         calLp.bottomMargin = dp(10);
         rightColumn.addView(calCard, calLp);
 
-        // Card 2: Status & Battery & Alarm
         statusCard = new LinearLayout(this);
         statusCard.setOrientation(LinearLayout.VERTICAL);
         statusCard.setGravity(Gravity.CENTER_VERTICAL);
         statusCard.setPadding(dp(20), dp(14), dp(20), dp(14));
-        GradientDrawable stBg = new GradientDrawable();
-        stBg.setColor(0x22FFFFFF);
-        stBg.setCornerRadius(dp(22));
-        statusCard.setBackground(stBg);
+        statusCard.setBackground(glassBackground(0x22FFFFFF, 22, true));
 
         statusHeader = new TextView(this);
         statusHeader.setText("СТАТУС УСТРОЙСТВА");
         statusHeader.setTextColor(0x8CFFFFFF);
         statusHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         statusHeader.setLetterSpacing(0.08f);
-        statusHeader.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         statusCard.addView(statusHeader);
 
         statusBattery = new TextView(this);
@@ -800,6 +815,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         statusBattery.setTextColor(0xF2FFFFFF);
         statusBattery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         statusBattery.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        statusBattery.setFontFeatureSettings("tnum");
         LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         batLp.topMargin = dp(2);
@@ -815,15 +831,13 @@ public class AodActivity extends Activity implements SensorEventListener {
         statusCard.addView(statusAlarm, almLp);
 
         statusNotifs = new TextView(this);
-        statusNotifs.setText("");
         statusNotifs.setTextColor(0x8CFFFFFF);
         statusNotifs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         statusNotifs.setVisibility(View.GONE);
         statusCard.addView(statusNotifs);
 
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        rightColumn.addView(statusCard, stLp);
+        rightColumn.addView(statusCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
@@ -834,21 +848,25 @@ public class AodActivity extends Activity implements SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    /** Night Mode in StandBy: Shifts all typography into soft glowing iOS Night Red (0xFFFF3B30). */
+    private void applyStandByClockStyle() {
+        if (stackedClockBox != null) stackedClockBox.setVisibility(standByClockStyle == 0 ? View.VISIBLE : View.GONE);
+        if (analogClock != null) analogClock.setVisibility(standByClockStyle == 1 ? View.VISIBLE : View.GONE);
+        if (wideClockBox != null) wideClockBox.setVisibility(standByClockStyle == 2 ? View.VISIBLE : View.GONE);
+    }
+
     private void applyNightColors(boolean night) {
-        if (!AodService.isNightModeEnabled(this)) {
-            night = false;
-        }
+        if (!AodService.isNightModeEnabled(this)) night = false;
         int mainColor = night ? 0xFFFF3B30 : 0xF2FFFFFF;
         int subColor = night ? 0xCCFF3B30 : 0xB3FFFFFF;
         int dimColor = night ? 0x99FF3B30 : 0x8CFFFFFF;
-        int cardColor = night ? 0x24FF3B30 : 0x22FFFFFF;
+        int cardColor = night ? 0x22FF3B30 : 0x22FFFFFF;
 
         if (standByHour != null) standByHour.setTextColor(mainColor);
         if (standByMin != null) standByMin.setTextColor(mainColor);
         if (standByClockWide != null) standByClockWide.setTextColor(mainColor);
         if (standByClockWideDate != null) standByClockWideDate.setTextColor(subColor);
         if (standByClockWideSec != null) standByClockWideSec.setTextColor(dimColor);
+        if (analogClock != null) analogClock.setNightMode(night);
 
         if (calMonth != null) calMonth.setTextColor(night ? 0xFFFF3B30 : 0xFFFF453A);
         if (calDay != null) calDay.setTextColor(mainColor);
@@ -863,24 +881,107 @@ public class AodActivity extends Activity implements SensorEventListener {
             GradientDrawable d = new GradientDrawable();
             d.setColor(cardColor);
             d.setCornerRadius(dp(22));
-            if (night) d.setStroke(dp(1), 0x33FF3B30);
+            d.setStroke(dp(1), night ? 0x33FF3B30 : 0x22FFFFFF);
             calCard.setBackground(d);
         }
         if (statusCard != null) {
             GradientDrawable d = new GradientDrawable();
             d.setColor(cardColor);
             d.setCornerRadius(dp(22));
-            if (night) d.setStroke(dp(1), 0x33FF3B30);
+            d.setStroke(dp(1), night ? 0x33FF3B30 : 0x22FFFFFF);
             statusCard.setBackground(d);
         }
     }
 
+    private void renderMediaCard() {
+        if (mediaBox == null) return;
+        mediaBox.removeAllViews();
+        if (!AodService.isShowMediaCard(this) || NotifService.media == null) {
+            mediaBox.setVisibility(View.GONE);
+            return;
+        }
+        final NotifService.MediaInfo m = NotifService.media;
+        mediaBox.setVisibility(View.VISIBLE);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(10), dp(10));
+        card.setBackground(glassBackground(0x34FFFFFF, 22, true));
+
+        ImageView art = new ImageView(this);
+        int size = dp(42);
+        if (m.art != null) art.setImageBitmap(m.art);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setClipToOutline(true);
+        art.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
+            }
+        });
+        if (m.art == null) art.setBackground(glassBackground(0x44FFFFFF, 10, false));
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(size, size);
+        artLp.rightMargin = dp(10);
+        card.addView(art, artLp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText(m.title);
+        title.setTextColor(0xF2FFFFFF);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        textCol.addView(title);
+
+        if (!TextUtils.isEmpty(m.artist)) {
+            TextView artist = new TextView(this);
+            artist.setText(m.artist);
+            artist.setTextColor(0xB3FFFFFF);
+            artist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            artist.setMaxLines(1);
+            artist.setEllipsize(TextUtils.TruncateAt.END);
+            textCol.addView(artist);
+        }
+        card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        card.addView(mediaButton("‹", new Runnable() { @Override public void run() { NotifService.skipPrev(); } }));
+        card.addView(mediaButton(m.playing ? "❚❚" : "▶", new Runnable() { @Override public void run() { NotifService.togglePlayPause(); } }));
+        card.addView(mediaButton("›", new Runnable() { @Override public void run() { NotifService.skipNext(); } }));
+
+        mediaBox.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private TextView mediaButton(String label, final Runnable action) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTextColor(0xF2FFFFFF);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                brighten();
+                action.run();
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() { renderMediaCard(); }
+                }, 250);
+            }
+        });
+        return btn;
+    }
+
     private void renderNotifications() {
+        renderMediaCard();
         if (notifBox == null) return;
         notifBox.removeAllViews();
 
-        boolean showNotifs = AodService.isShowNotifications(this);
-        if (!showNotifs) {
+        if (!AodService.isShowNotifications(this)) {
             notifBox.setVisibility(View.GONE);
             if (statusNotifs != null) statusNotifs.setVisibility(View.GONE);
             return;
@@ -893,9 +994,10 @@ public class AodActivity extends Activity implements SensorEventListener {
             return;
         }
 
+        int total = NotifService.totalCount > 0 ? NotifService.totalCount : list.size();
         if (statusNotifs != null) {
             statusNotifs.setVisibility(View.VISIBLE);
-            statusNotifs.setText("Уведомлений: " + list.size());
+            statusNotifs.setText("Уведомлений: " + total);
         }
 
         notifBox.setVisibility(View.VISIBLE);
@@ -903,9 +1005,10 @@ public class AodActivity extends Activity implements SensorEventListener {
         for (int i = 0; i < shown; i++) {
             notifBox.addView(notificationCard(list.get(i)), notificationCardLp());
         }
-        if (list.size() > shown) {
+        int remaining = total - shown;
+        if (remaining > 0) {
             TextView more = new TextView(this);
-            more.setText("ещё " + (list.size() - shown));
+            more.setText("ещё " + remaining);
             more.setTextColor(0x99FFFFFF);
             more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             more.setGravity(Gravity.CENTER);
@@ -923,15 +1026,12 @@ public class AodActivity extends Activity implements SensorEventListener {
         return lp;
     }
 
-    private LinearLayout notificationCard(NotifService.Item item) {
+    private LinearLayout notificationCard(final NotifService.Item item) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(10), dp(14), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x30FFFFFF);
-        bg.setCornerRadius(dp(22));
-        row.setBackground(bg);
+        row.setBackground(glassBackground(0x2EFFFFFF, 22, true));
 
         ImageView icon = new ImageView(this);
         int size = dp(36);
@@ -944,12 +1044,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
             }
         });
-        if (item.icon == null) {
-            GradientDrawable ph = new GradientDrawable();
-            ph.setCornerRadius(dp(10));
-            ph.setColor(0x55FFFFFF);
-            icon.setBackground(ph);
-        }
+        if (item.icon == null) icon.setBackground(glassBackground(0x55FFFFFF, 10, false));
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(size, size);
         iconLp.rightMargin = dp(12);
         row.addView(icon, iconLp);
@@ -959,7 +1054,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         String title = item.title == null ? "" : item.title;
         String body = item.text == null ? "" : item.text;
         String app = item.app == null ? "" : item.app;
-        boolean showContent = AodService.isNotificationContentVisible(this);
+        boolean showContent = AodService.isNotificationContentVisible(this) && !item.isPrivate;
 
         TextView titleView = new TextView(this);
         titleView.setText(!showContent || title.isEmpty() ? app : title);
@@ -967,51 +1062,74 @@ public class AodActivity extends Activity implements SensorEventListener {
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setMaxLines(1);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         textCol.addView(titleView);
 
-        String sub = showContent ? (title.isEmpty() ? body : (body.isEmpty() ? app : body)) : "";
+        String sub = showContent
+                ? (title.isEmpty() ? body : (body.isEmpty() ? app : body))
+                : (item.isPrivate && AodService.isNotificationContentVisible(this) ? "Скрытое содержимое" : "");
         if (!sub.isEmpty()) {
             TextView bodyView = new TextView(this);
             bodyView.setText(sub);
             bodyView.setTextColor(0xB3FFFFFF);
             bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             bodyView.setMaxLines(1);
-            bodyView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            bodyView.setEllipsize(TextUtils.TruncateAt.END);
             textCol.addView(bodyView);
         }
-        row.addView(textCol, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (item.count > 1) {
+            TextView badge = new TextView(this);
+            badge.setText("+" + (item.count - 1));
+            badge.setTextColor(0xF2FFFFFF);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            badge.setBackground(glassBackground(0x38FFFFFF, 10, false));
+            row.addView(badge);
+        }
+
+        if (item.contentIntent != null) {
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        item.contentIntent.send();
+                        dismiss();
+                    } catch (PendingIntent.CanceledException ignored) {
+                    }
+                }
+            });
+        }
         return row;
     }
 
     private void burnInShift() {
+        if (!AodService.isBurnInProtectionEnabled(this)) return;
         View target = isStandBy ? standByContent : portraitContent;
         if (target == null) return;
-        long slot = System.currentTimeMillis() / 300000L;
-        if (slot == lastBurnInShiftMinute) return;
-        lastBurnInShiftMinute = slot;
-        // Cycle through a 3x3 grid with a 2-pixel offset every five minutes.
+        long slot = System.currentTimeMillis() / 60000L;
+        if (slot == lastBurnInShiftSlot) return;
+        lastBurnInShiftSlot = slot;
         int position = (int) (slot % 9L);
-        int dx = (position % 3 - 1) * 2;
-        int dy = (position / 3 - 1) * 2;
-        target.setTranslationX(dx);
-        target.setTranslationY(dy);
+        target.animate()
+                .translationX((position % 3 - 1) * dp(2))
+                .translationY((position / 3 - 1) * dp(2))
+                .setDuration(800)
+                .start();
     }
 
     private void checkBatterySaver() {
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && pm.isPowerSaveMode()) {
-                Diag.log(this, "энергосбережение — AOD выключаю");
-                dismiss();
-            }
+            if (pm != null && pm.isPowerSaveMode()) dismiss();
         } catch (Exception ignored) {
         }
     }
 
     private void brighten() {
-        if (covered) return;
+        if (covered || faceDown) return;
         boolean enteringBrightMode = !brightened;
         brightened = true;
         animateBrightness(BRIGHT, WAKE_TRANSITION_MS);
@@ -1022,15 +1140,10 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void animateWakeTransition() {
-        if (!isStandBy) {
-            animateClockView(portraitClock);
-        } else if (wideClockBox != null && wideClockBox.getVisibility() == View.VISIBLE) {
-            animateClockView(standByClockWide);
-            animateClockView(standByClockWideSec);
-        } else {
-            animateClockView(standByHour);
-            animateClockView(standByMin);
-        }
+        if (!isStandBy) animateClockView(portraitClock);
+        else if (standByClockStyle == 1) animateClockView(analogClock);
+        else if (standByClockStyle == 2) { animateClockView(standByClockWide); animateClockView(standByClockWideSec); }
+        else { animateClockView(standByHour); animateClockView(standByMin); }
     }
 
     private void animateClockView(View clock) {
@@ -1052,58 +1165,38 @@ public class AodActivity extends Activity implements SensorEventListener {
         ValueAnimator animator = ValueAnimator.ofFloat(start, target);
         animator.setDuration(duration);
         animator.setInterpolator(new DecelerateInterpolator(2f));
-        animator.addUpdateListener(a -> setBrightness((Float) a.getAnimatedValue()));
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                setBrightness((Float) a.getAnimatedValue());
+            }
+        });
         animator.start();
     }
 
     private void updateClocksAndWidgets() {
         Locale locale = Locale.getDefault();
         Date now = Calendar.getInstance().getTime();
-        boolean hour24 = android.text.format.DateFormat.is24HourFormat(this);
+        boolean hour24 = DateFormat.is24HourFormat(this);
 
-        // Portrait Clock & Date
-        if (portraitClock != null) {
-            String timePattern = hour24 ? "HH:mm" : "h:mm";
-            portraitClock.setText(new SimpleDateFormat(timePattern, locale).format(now));
-        }
+        if (portraitClock != null) portraitClock.setText(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", locale).format(now));
         if (portraitDate != null) {
             String d = new SimpleDateFormat("EEEE, d MMMM", locale).format(now);
             if (d.length() > 1) d = Character.toUpperCase(d.charAt(0)) + d.substring(1);
             portraitDate.setText(d);
         }
-        if (portraitCalWeekday != null) {
-            portraitCalWeekday.setText(new SimpleDateFormat("EEEE", locale).format(now).toUpperCase(locale));
-        }
-        if (portraitCalDay != null) {
-            portraitCalDay.setText(new SimpleDateFormat("d", locale).format(now));
-        }
+        if (portraitCalWeekday != null) portraitCalWeekday.setText(new SimpleDateFormat("EEEE", locale).format(now).toUpperCase(locale));
+        if (portraitCalDay != null) portraitCalDay.setText(new SimpleDateFormat("d", locale).format(now));
 
-        // StandBy Clock
-        if (standByHour != null) {
-            String hourPattern = hour24 ? "HH" : "h";
-            standByHour.setText(new SimpleDateFormat(hourPattern, locale).format(now));
-        }
-        if (standByMin != null) {
-            standByMin.setText(new SimpleDateFormat("mm", locale).format(now));
-        }
-        if (standByClockWide != null) {
-            String timePattern = hour24 ? "HH:mm" : "h:mm";
-            standByClockWide.setText(new SimpleDateFormat(timePattern, locale).format(now));
-        }
-        if (standByClockWideDate != null) {
-            standByClockWideDate.setText(new SimpleDateFormat("EEEE, d MMMM", locale).format(now).toUpperCase(locale));
-        }
-        if (standByClockWideSec != null) {
-            standByClockWideSec.setText(new SimpleDateFormat(":ss", locale).format(now));
-        }
+        if (standByHour != null) standByHour.setText(new SimpleDateFormat(hour24 ? "HH" : "h", locale).format(now));
+        if (standByMin != null) standByMin.setText(new SimpleDateFormat("mm", locale).format(now));
+        if (analogClock != null) analogClock.updateTime();
+        if (standByClockWide != null) standByClockWide.setText(new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", locale).format(now));
+        if (standByClockWideDate != null) standByClockWideDate.setText(new SimpleDateFormat("EEEE, d MMMM", locale).format(now).toUpperCase(locale));
+        if (standByClockWideSec != null) standByClockWideSec.setText(new SimpleDateFormat(":ss", locale).format(now));
 
-        // StandBy Calendar
-        if (calMonth != null) {
-            calMonth.setText(new SimpleDateFormat("LLLL", locale).format(now).toUpperCase(locale));
-        }
-        if (calDay != null) {
-            calDay.setText(new SimpleDateFormat("d", locale).format(now));
-        }
+        if (calMonth != null) calMonth.setText(new SimpleDateFormat("LLLL", locale).format(now).toUpperCase(locale));
+        if (calDay != null) calDay.setText(new SimpleDateFormat("d", locale).format(now));
         if (calDayOfWeek != null) {
             String dow = new SimpleDateFormat("EEEE", locale).format(now);
             if (dow.length() > 1) dow = Character.toUpperCase(dow.charAt(0)) + dow.substring(1);
@@ -1117,103 +1210,85 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void updateBatteryDisplays() {
         String pctStr = (batteryPct >= 0) ? (batteryPct + "%") : "—";
         String statusStr = (batteryIsCharging ? "⚡ " : "") + pctStr + (batteryIsCharging ? " · Зарядка" : "");
-
         if (portraitBatteryValue != null) {
             portraitBatteryValue.setText(pctStr);
             portraitBatteryValue.setTextColor(batteryIsCharging ? 0xFF30D158 : 0xF2FFFFFF);
         }
-        if (batteryGlyph != null) {
-            batteryGlyph.setBattery(batteryPct, batteryIsCharging);
-        }
-        if (statusBattery != null) {
-            statusBattery.setText(statusStr);
-        }
+        if (batteryGlyph != null) batteryGlyph.setBattery(batteryPct, batteryIsCharging);
+        if (statusBattery != null) statusBattery.setText(statusStr);
     }
 
     private void updateAlarmDisplays() {
         String alarmText = "—";
         try {
-            android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            android.app.AlarmManager.AlarmClockInfo info = am == null ? null : am.getNextAlarmClock();
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            AlarmManager.AlarmClockInfo info = am == null ? null : am.getNextAlarmClock();
             if (info != null) {
-                boolean hour24 = android.text.format.DateFormat.is24HourFormat(this);
-                String pattern = hour24 ? "HH:mm" : "h:mm";
-                alarmText = new SimpleDateFormat(pattern, Locale.getDefault()).format(new Date(info.getTriggerTime()));
+                boolean hour24 = DateFormat.is24HourFormat(this);
+                alarmText = new SimpleDateFormat(hour24 ? "HH:mm" : "h:mm", Locale.getDefault())
+                        .format(new Date(info.getTriggerTime()));
             }
         } catch (Exception ignored) {
         }
-
         if (portraitAlarmValue != null) portraitAlarmValue.setText(alarmText);
-        if (statusAlarm != null) {
-            statusAlarm.setText("⏰ Будильник: " + alarmText);
-        }
+        if (statusAlarm != null) statusAlarm.setText("⏰ Будильник: " + alarmText);
     }
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() == Sensor.TYPE_PROXIMITY) {
+        int type = event.sensor.getType();
+        if (type == Sensor.TYPE_PROXIMITY) {
+            if (!AodService.isPocketModeEnabled(this)) return;
             float max = Math.max(1f, event.sensor.getMaximumRange());
             boolean near = event.values[0] < max;
             if (near != covered) {
                 covered = near;
                 applyCover();
             }
-        } else if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+        } else if (type == Sensor.TYPE_ACCELEROMETER) {
             float magnitude = (float) Math.sqrt(event.values[0] * event.values[0]
                     + event.values[1] * event.values[1] + event.values[2] * event.values[2]);
-            boolean faceDownNow = event.values[2] < -7.0f
-                    && Math.abs(magnitude - SensorManager.GRAVITY_EARTH) < 2.5f;
-            if (faceDownNow) {
-                faceDownSamples++;
-                if (faceDownSamples >= 3 && !faceDown) {
-                    faceDown = true;
-                    applyCover();
-                    Diag.log(this, "телефон лежит экраном вниз — AOD погашен");
-                }
-            } else {
-                faceDownSamples = 0;
-                if (faceDown) {
-                    faceDown = false;
-                    applyCover();
-                }
-            }
-            if (Math.abs(magnitude - SensorManager.GRAVITY_EARTH) > 1.2f) {
-                pickupMotionSamples++;
-            } else {
-                pickupMotionSamples = 0;
-            }
-            long now = System.currentTimeMillis();
-            if (pickupMotionSamples >= 2 && now - lastPickupWake > 12000L) {
-                pickupMotionSamples = 0;
-                lastPickupWake = now;
-                if (covered) {
-                    pickupWakePending = true;
+            if (AodService.isFaceDownOffEnabled(this)) {
+                boolean faceDownNow = event.values[2] < -7.5f
+                        && Math.abs(magnitude - SensorManager.GRAVITY_EARTH) < 2.2f;
+                if (faceDownNow) {
+                    faceDownSamples++;
+                    if (faceDownSamples >= 3 && !faceDown) { faceDown = true; applyCover(); }
                 } else {
-                    wakeOnPickup();
+                    faceDownSamples = 0;
+                    if (faceDown) { faceDown = false; applyCover(); }
                 }
             }
-        } else if (event.sensor.getType() == Sensor.TYPE_LIGHT) {
-            float lux = event.values[0];
-            boolean night = (lux < 6.0f);
-            if (night != isNightMode) {
-                isNightMode = night;
-                if (isStandBy) {
-                    applyNightColors(isNightMode);
-                    Diag.log(this, "освещение: " + lux + " лк -> ночной режим StandBy " + (night ? "ВКЛ" : "ВЫКЛ"));
+            if (AodService.isMotionToWakeEnabled(this)) {
+                if (Math.abs(magnitude - SensorManager.GRAVITY_EARTH) > 1.2f) pickupMotionSamples++;
+                else pickupMotionSamples = 0;
+                long now = System.currentTimeMillis();
+                if (pickupMotionSamples >= 2 && now - lastPickupWake > 10000L) {
+                    pickupMotionSamples = 0;
+                    lastPickupWake = now;
+                    if (covered || faceDown) pickupWakePending = true;
+                    else wakeOnPickup();
                 }
+            }
+        } else if (type == Sensor.TYPE_LIGHT) {
+            float lux = event.values[0];
+            if (!isNightMode && lux < NIGHT_ENTER_LUX) {
+                isNightMode = true;
+                if (isStandBy) applyNightColors(true);
+            } else if (isNightMode && lux > NIGHT_EXIT_LUX) {
+                isNightMode = false;
+                if (isStandBy) applyNightColors(false);
             }
         }
     }
 
     private void wakeOnPickup() {
         if (!onScreen || isFinishing()) return;
-        Diag.log(this, "телефон поднят — ярко показываю экран блокировки");
         brighten();
     }
 
     @Override
-    public void onAccuracyChanged(Sensor sensor, int accuracy) {
-    }
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     private void applyCover() {
         if (covered || faceDown) {
@@ -1224,15 +1299,11 @@ public class AodActivity extends Activity implements SensorEventListener {
             if (root != null) root.setBackgroundColor(Color.BLACK);
             setBrightness(0f);
             handler.removeCallbacks(tick);
-            Diag.log(this, "датчик приближения — экран погашен");
         } else {
             if (portraitContent != null) portraitContent.setAlpha(1f);
             if (standByContent != null) standByContent.setAlpha(1f);
-            if (!isStandBy && AodService.isShowWallpaper(this)) {
-                if (root != null) root.setBackgroundColor(Color.TRANSPARENT);
-            } else {
-                if (root != null) root.setBackgroundColor(Color.BLACK);
-            }
+            boolean showWall = !isStandBy && AodService.isShowWallpaper(this);
+            if (root != null) root.setBackgroundColor(showWall ? Color.TRANSPARENT : Color.BLACK);
             setBrightness(DIM);
             updateClocksAndWidgets();
             handler.removeCallbacks(tick);
@@ -1241,7 +1312,6 @@ public class AodActivity extends Activity implements SensorEventListener {
                 pickupWakePending = false;
                 wakeOnPickup();
             }
-            Diag.log(this, "датчик приближения — экран снова горит");
         }
     }
 
@@ -1263,36 +1333,32 @@ public class AodActivity extends Activity implements SensorEventListener {
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
             proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-            if (proximity != null) {
-                sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
-            }
+            if (proximity != null) sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
             lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
-            if (lightSensor != null) {
-                sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
-            }
+            if (lightSensor != null) sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
             accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            if (accelerometer != null) {
-                sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
-            }
+            if (accelerometer != null) sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
         }
 
-        if (orientationListener != null && orientationListener.canDetectOrientation()) {
-            orientationListener.enable();
-        }
+        if (orientationListener != null && orientationListener.canDetectOrientation()) orientationListener.enable();
 
         findTorch();
         if (cameraManager != null) {
-            try {
-                cameraManager.registerTorchCallback(torchCallback, handler);
-            } catch (Exception ignored) {
-            }
+            try { cameraManager.registerTorchCallback(torchCallback, handler); } catch (Exception ignored) {}
         }
 
         evaluateMode();
         updateClocksAndWidgets();
         renderNotifications();
 
-        NotifService.onChange = () -> handler.post(this::renderNotifications);
+        NotifService.onChange = new Runnable() {
+            @Override
+            public void run() {
+                handler.post(new Runnable() {
+                    @Override public void run() { renderNotifications(); }
+                });
+            }
+        };
 
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, nextTickDelay());
@@ -1311,22 +1377,12 @@ public class AodActivity extends Activity implements SensorEventListener {
         pickupMotionSamples = 0;
         handler.removeCallbacks(tick);
         NotifService.onChange = null;
-        if (orientationListener != null) {
-            orientationListener.disable();
-        }
-        if (sensorManager != null) {
-            sensorManager.unregisterListener(this);
-        }
+        if (orientationListener != null) orientationListener.disable();
+        if (sensorManager != null) sensorManager.unregisterListener(this);
         if (cameraManager != null) {
-            try {
-                cameraManager.unregisterTorchCallback(torchCallback);
-            } catch (Exception ignored) {
-            }
+            try { cameraManager.unregisterTorchCallback(torchCallback); } catch (Exception ignored) {}
         }
-        try {
-            unregisterReceiver(receiver);
-        } catch (Exception ignored) {
-        }
+        try { unregisterReceiver(receiver); } catch (Exception ignored) {}
     }
 
     @Override
@@ -1338,9 +1394,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void findTorch() {
         try {
-            if (cameraManager == null) {
-                cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
-            }
+            if (cameraManager == null) cameraManager = (CameraManager) getSystemService(CAMERA_SERVICE);
             if (cameraManager == null || torchId != null) return;
             for (String id : cameraManager.getCameraIdList()) {
                 CameraCharacteristics ch = cameraManager.getCameraCharacteristics(id);
@@ -1370,7 +1424,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         try {
             cameraManager.setTorchMode(torchId, on);
         } catch (SecurityException se) {
-            Diag.log(this, "фонарику требуется CAMERA: " + se.getMessage());
             Toast.makeText(this, "Для фонарика требуется разрешение камеры", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "Не удалось включить фонарик", Toast.LENGTH_SHORT).show();
@@ -1378,12 +1431,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void refreshFlashlight() {
-        if (flashlightBg != null) {
-            flashlightBg.setColor(torchOn ? 0xFFF2F2F7 : 0x38FFFFFF);
-        }
-        if (flashlightGlyph != null) {
-            flashlightGlyph.setColor(torchOn ? 0xFF1C1C1E : 0xFFFFFFFF);
-        }
+        if (flashlightBg != null) flashlightBg.setColor(torchOn ? 0xFFF2F2F7 : 0x34FFFFFF);
+        if (flashlightGlyph != null) flashlightGlyph.setColor(torchOn ? 0xFF1C1C1E : 0xFFFFFFFF);
     }
 
     private void openCamera() {
@@ -1405,17 +1454,85 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void dismiss() {
         lastDismiss = System.currentTimeMillis();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            finishAndRemoveTask();
-        } else {
-            finish();
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) finishAndRemoveTask();
+        else finish();
         overridePendingTransition(0, 0);
     }
 
     @Override
-    public void onBackPressed() {
-        dismiss();
+    public void onBackPressed() { dismiss(); }
+
+    /** Minimalist iOS StandBy analog clock drawn purely with Canvas. */
+    static class AnalogClockView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean night = false;
+        private int hour = 0;
+        private int minute = 0;
+
+        AnalogClockView(Context context) {
+            super(context);
+            updateTime();
+        }
+
+        void setNightMode(boolean night) {
+            this.night = night;
+            invalidate();
+        }
+
+        void updateTime() {
+            Calendar c = Calendar.getInstance();
+            hour = c.get(Calendar.HOUR);
+            minute = c.get(Calendar.MINUTE);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float r = Math.min(cx, cy) * 0.90f;
+
+            int mainColor = night ? 0xFFFF3B30 : 0xF2FFFFFF;
+            int tickDim = night ? 0x66FF3B30 : 0x55FFFFFF;
+            int accent = night ? 0xFFFF3B30 : 0xFFFF9F0A;
+
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < 12; i++) {
+                double angle = Math.toRadians(i * 30 - 90);
+                boolean major = (i % 3 == 0);
+                float inner = r * (major ? 0.78f : 0.85f);
+                float outer = r * 0.95f;
+                paint.setColor(major ? mainColor : tickDim);
+                paint.setStrokeWidth(major ? r * 0.045f : r * 0.025f);
+                canvas.drawLine(
+                        cx + (float) Math.cos(angle) * inner,
+                        cy + (float) Math.sin(angle) * inner,
+                        cx + (float) Math.cos(angle) * outer,
+                        cy + (float) Math.sin(angle) * outer,
+                        paint);
+            }
+
+            double hAngle = Math.toRadians(((hour + minute / 60.0) * 30.0) - 90.0);
+            paint.setColor(mainColor);
+            paint.setStrokeWidth(r * 0.065f);
+            canvas.drawLine(cx, cy,
+                    cx + (float) Math.cos(hAngle) * (r * 0.50f),
+                    cy + (float) Math.sin(hAngle) * (r * 0.50f), paint);
+
+            double mAngle = Math.toRadians((minute * 6.0) - 90.0);
+            paint.setColor(mainColor);
+            paint.setStrokeWidth(r * 0.045f);
+            canvas.drawLine(cx, cy,
+                    cx + (float) Math.cos(mAngle) * (r * 0.74f),
+                    cy + (float) Math.sin(mAngle) * (r * 0.74f), paint);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(accent);
+            canvas.drawCircle(cx, cy, r * 0.055f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+        }
     }
 
     static class LockIcon extends View {
@@ -1433,10 +1550,9 @@ public class AodActivity extends Activity implements SensorEventListener {
             float w = getWidth();
             float h = getHeight();
             float bodyTop = h * 0.42f;
-            RectF body = new RectF(0, bodyTop, w, h);
             float r = w * 0.24f;
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawRoundRect(body, r, r, paint);
+            canvas.drawRoundRect(new RectF(0, bodyTop, w, h), r, r, paint);
             paint.setStyle(Paint.Style.STROKE);
             RectF shackle = new RectF(w * 0.2f, h * 0.06f, w * 0.8f, bodyTop + h * 0.16f);
             canvas.drawArc(shackle, 180, 180, false, paint);
@@ -1446,10 +1562,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     static class Glyph extends View {
-        static final int FLASH = 1;
-        static final int CAMERA = 2;
-        static final int BELL = 3;
-        static final int BATTERY = 4;
+        static final int FLASH = 1, CAMERA = 2, BELL = 3, BATTERY = 4;
 
         private final int kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1462,21 +1575,12 @@ public class AodActivity extends Activity implements SensorEventListener {
             paint.setColor(0xFFFFFFFF);
         }
 
-        void setColor(int color) {
-            paint.setColor(color);
-            invalidate();
-        }
-
-        void setBattery(int level, boolean charging) {
-            this.pct = level;
-            this.charging = charging;
-            invalidate();
-        }
+        void setColor(int color) { paint.setColor(color); invalidate(); }
+        void setBattery(int level, boolean charging) { this.pct = level; this.charging = charging; invalidate(); }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float w = getWidth();
-            float h = getHeight();
+            float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             if (kind == FLASH) drawFlash(canvas, w, h);
             else if (kind == CAMERA) drawCamera(canvas, w, h);
@@ -1524,16 +1628,10 @@ public class AodActivity extends Activity implements SensorEventListener {
             canvas.drawRoundRect(new RectF(w * 0.80f, h * 0.38f, w * 0.96f, h * 0.62f), 2, 2, paint);
             if (pct >= 0) {
                 float pad = sw + w * 0.05f;
-                float l = body.left + pad;
-                float t = body.top + pad;
-                float r = body.right - pad;
-                float b = body.bottom - pad;
+                float l = body.left + pad, t = body.top + pad, r = body.right - pad, b = body.bottom - pad;
                 float fillR = l + (r - l) * Math.max(0f, Math.min(100, pct)) / 100f;
-                int fill = charging ? 0xFF30D158 : (pct <= 15 ? 0xFFFFD60A : base);
-                paint.setColor(fill);
-                if (fillR > l + 1f) {
-                    canvas.drawRoundRect(new RectF(l, t, fillR, b), 1.5f, 1.5f, paint);
-                }
+                paint.setColor(charging ? 0xFF30D158 : (pct <= 15 ? 0xFFFFD60A : base));
+                if (fillR > l + 1f) canvas.drawRoundRect(new RectF(l, t, fillR, b), 1.5f, 1.5f, paint);
                 paint.setColor(base);
             }
         }

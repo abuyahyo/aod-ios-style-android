@@ -2,9 +2,17 @@ package com.buddyapps.aod;
 
 import android.app.Notification;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -13,74 +21,119 @@ import android.text.TextUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** Reads the notifications shown on the lock screen (needs the user's notification access). */
+/** Reads lock-screen notifications (grouped like iOS) and active media session (Now Playing). */
 public class NotifService extends NotificationListenerService {
 
     public static class Item {
-        public String app;
-        public String title;
-        public String text;
+        public String pkg, app, title, text;
         public long time;
+        public int count = 1;
+        public boolean isPrivate;
         public Drawable icon;
+        public PendingIntent contentIntent;
+    }
+
+    public static class MediaInfo {
+        public String pkg, title, artist;
+        public Bitmap art;
+        public boolean playing;
     }
 
     static volatile List<Item> items = new ArrayList<>();
+    static volatile int totalCount = 0;
+    static volatile MediaInfo media = null;
+    static volatile MediaController activeController = null;
     static volatile Runnable onChange;
+
+    private final Map<String, Drawable> iconCache = new LinkedHashMap<>();
+    private final Map<String, String> labelCache = new LinkedHashMap<>();
 
     static boolean hasAccess(Context context) {
         try {
             String flat = android.provider.Settings.Secure.getString(
                     context.getContentResolver(), "enabled_notification_listeners");
             return flat != null && flat.contains(context.getPackageName());
-        } catch (Exception e) {
-            return false;
-        }
+        } catch (Exception e) { return false; }
     }
 
-    @Override
-    public void onListenerConnected() {
-        refresh();
+    static void togglePlayPause() {
+        MediaController mc = activeController;
+        if (mc == null) return;
+        PlaybackState state = mc.getPlaybackState();
+        if (state != null && state.getState() == PlaybackState.STATE_PLAYING) mc.getTransportControls().pause();
+        else mc.getTransportControls().play();
     }
 
-    @Override
-    public void onNotificationPosted(StatusBarNotification sbn) {
-        refresh();
-    }
+    static void skipNext() { if (activeController != null) activeController.getTransportControls().skipToNext(); }
+    static void skipPrev() { if (activeController != null) activeController.getTransportControls().skipToPrevious(); }
 
-    @Override
-    public void onNotificationRemoved(StatusBarNotification sbn) {
-        refresh();
-    }
+    @Override public void onListenerConnected() { refresh(); }
+    @Override public void onNotificationPosted(StatusBarNotification sbn) { refresh(); }
+    @Override public void onNotificationRemoved(StatusBarNotification sbn) { refresh(); }
 
     private void refresh() {
-        List<Item> list = new ArrayList<>();
+        refreshMedia();
+        Map<String, Item> grouped = new LinkedHashMap<>();
+        int total = 0;
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) {
+                List<Item> raw = new ArrayList<>();
                 for (StatusBarNotification sbn : active) {
                     Item item = toItem(sbn);
-                    if (item != null) list.add(item);
+                    if (item != null) raw.add(item);
+                }
+                Collections.sort(raw, new Comparator<Item>() {
+                    @Override public int compare(Item a, Item b) { return Long.compare(b.time, a.time); }
+                });
+                total = raw.size();
+                for (Item it : raw) {
+                    Item existing = grouped.get(it.pkg);
+                    if (existing == null) grouped.put(it.pkg, it);
+                    else existing.count += 1;
                 }
             }
-        } catch (Exception ignored) {
-        }
-        Collections.sort(list, new Comparator<Item>() {
-            @Override
-            public int compare(Item a, Item b) {
-                return Long.compare(b.time, a.time);
-            }
-        });
+        } catch (Exception ignored) {}
+        List<Item> list = new ArrayList<>(grouped.values());
         if (list.size() > 4) list = list.subList(0, 4);
         items = list;
-        Runnable callback = onChange;
-        if (callback != null) {
-            try {
-                callback.run();
-            } catch (Exception ignored) {
+        totalCount = total;
+        Runnable cb = onChange;
+        if (cb != null) { try { cb.run(); } catch (Exception ignored) {} }
+    }
+
+    private void refreshMedia() {
+        try {
+            MediaSessionManager msm = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (msm == null) { media = null; activeController = null; return; }
+            List<MediaController> sessions = msm.getActiveSessions(new ComponentName(this, NotifService.class));
+            MediaController chosen = null;
+            for (MediaController mc : sessions) {
+                PlaybackState st = mc.getPlaybackState();
+                if (st != null && st.getState() == PlaybackState.STATE_PLAYING) { chosen = mc; break; }
+                if (chosen == null && st != null && st.getState() == PlaybackState.STATE_PAUSED) chosen = mc;
             }
-        }
+            activeController = chosen;
+            if (chosen == null) { media = null; return; }
+            MediaMetadata meta = chosen.getMetadata();
+            if (meta == null) { media = null; return; }
+            String title = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
+            if (TextUtils.isEmpty(title)) { media = null; return; }
+            MediaInfo info = new MediaInfo();
+            info.pkg = chosen.getPackageName();
+            info.title = title;
+            String artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            info.artist = artist == null ? "" : artist;
+            info.art = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (info.art == null) info.art = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            PlaybackState st = chosen.getPlaybackState();
+            info.playing = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+            media = info;
+        } catch (Exception e) { media = null; activeController = null; }
     }
 
     private Item toItem(StatusBarNotification sbn) {
@@ -88,20 +141,15 @@ public class NotifService extends NotificationListenerService {
             Notification n = sbn.getNotification();
             if (n == null) return null;
             String pkg = sbn.getPackageName();
-            if (pkg == null || pkg.equals(getPackageName())) return null;
-            if (pkg.equals("android")) return null;
+            if (pkg == null || pkg.equals(getPackageName()) || pkg.equals("android")) return null;
             if ((n.flags & Notification.FLAG_ONGOING_EVENT) != 0) return null;
             if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
             if (n.visibility == Notification.VISIBILITY_SECRET) return null;
-            NotificationListenerService.RankingMap rankings = getCurrentRanking();
+            RankingMap rankings = getCurrentRanking();
             if (rankings != null) {
-                NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
-                if (rankings.getRanking(sbn.getKey(), ranking)
-                        && (ranking.getImportance() <= NotificationManager.IMPORTANCE_MIN
-                        || ranking.isAmbient()
-                        || ranking.getLockscreenVisibilityOverride() == Notification.VISIBILITY_SECRET)) {
-                    return null;
-                }
+                Ranking r = new Ranking();
+                if (rankings.getRanking(sbn.getKey(), r) && (r.getImportance() <= NotificationManager.IMPORTANCE_MIN
+                        || r.isAmbient() || r.getLockscreenVisibilityOverride() == Notification.VISIBILITY_SECRET)) return null;
             }
             Bundle extras = n.extras;
             if (extras == null) return null;
@@ -109,21 +157,35 @@ public class NotifService extends NotificationListenerService {
             String text = String.valueOf(extras.getCharSequence(Notification.EXTRA_TEXT, ""));
             if (TextUtils.isEmpty(title) && TextUtils.isEmpty(text)) return null;
             Item item = new Item();
+            item.pkg = pkg;
             item.title = title;
             item.text = text;
             item.time = sbn.getPostTime();
-            try {
-                PackageManager pm = getPackageManager();
-                android.content.pm.ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                item.app = String.valueOf(pm.getApplicationLabel(info));
-                Drawable icon = pm.getApplicationIcon(info);
-                item.icon = icon == null ? null : icon.mutate();
-            } catch (Exception e) {
-                item.app = pkg;
-            }
+            item.isPrivate = (n.visibility == Notification.VISIBILITY_PRIVATE);
+            item.contentIntent = n.contentIntent;
+            item.app = getAppLabel(pkg);
+            item.icon = getAppIcon(pkg);
             return item;
-        } catch (Exception e) {
-            return null;
-        }
+        } catch (Exception e) { return null; }
+    }
+
+    private String getAppLabel(String pkg) {
+        if (labelCache.containsKey(pkg)) return labelCache.get(pkg);
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+            String label = String.valueOf(pm.getApplicationLabel(info));
+            labelCache.put(pkg, label);
+            return label;
+        } catch (Exception e) { return pkg; }
+    }
+
+    private Drawable getAppIcon(String pkg) {
+        if (iconCache.containsKey(pkg)) return iconCache.get(pkg);
+        try {
+            Drawable icon = getPackageManager().getApplicationIcon(pkg);
+            if (icon != null) { icon = icon.mutate(); iconCache.put(pkg, icon); }
+            return icon;
+        } catch (Exception e) { return null; }
     }
 }

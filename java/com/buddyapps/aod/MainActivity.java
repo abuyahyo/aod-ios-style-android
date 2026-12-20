@@ -3,13 +3,16 @@ package com.buddyapps.aod;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -18,19 +21,23 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.TimePicker;
+
+import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private Button toggle;
-    private Button preview;
-    private Button standbyPreview;
-    private Button dreamSettings;
-
     private Button standbyToggle;
     private Button wallpaperToggle;
+    private Button mediaCardToggle;
     private Button notifToggle;
     private Button notifContentToggle;
     private Button nightModeToggle;
+    private Button faceDownToggle;
+    private Button pocketToggle;
+    private Button motionWakeToggle;
+    private Button burnInToggle;
     private Button sleepScheduleToggle;
     private Button sleepScheduleTimes;
 
@@ -67,7 +74,7 @@ public class MainActivity extends Activity {
         title.setText("AOD & StandBy");
         title.setTextColor(0xFFFFFFFF);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setLetterSpacing(-0.02f);
         column.addView(title);
 
@@ -77,7 +84,7 @@ public class MainActivity extends Activity {
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.bottomMargin = dp(24);
+        subLp.bottomMargin = dp(20);
         column.addView(subtitle, subLp);
 
         status = new TextView(this);
@@ -85,137 +92,111 @@ public class MainActivity extends Activity {
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.bottomMargin = dp(16);
+        statusLp.bottomMargin = dp(14);
         column.addView(status, statusLp);
 
         toggle = button("Включить AOD", 0xFF0A84FF, 0xFFFFFFFF);
-        toggle.setOnClickListener(v -> onToggle());
-        add(column, toggle, 10);
-
-        preview = button("Показать экран AOD (Портрет)", 0xFF1C1C1E, 0xFFFFFFFF);
-        preview.setOnClickListener(v -> startActivity(new Intent(this, AodActivity.class)));
-        add(column, preview, 10);
-
-        standbyPreview = button("Показать режим StandBy (Ожидание)", 0xFF1C1C1E, 0xFF0A84FF);
-        standbyPreview.setOnClickListener(v -> {
-            Intent intent = new Intent(this, AodActivity.class);
-            intent.putExtra("preview_standby", true);
-            startActivity(intent);
+        toggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onToggle(); }
         });
-        add(column, standbyPreview, 10);
+        add(column, toggle, 8);
 
-        dreamSettings = button("Настроить системную заставку StandBy", 0xFF1C1C1E, 0xFF0A84FF);
-        dreamSettings.setOnClickListener(v -> openDreamSettings());
-        add(column, dreamSettings, 10);
+        Button preview = button("Показать экран AOD (Портрет)", 0xFF1C1C1E, 0xFFFFFFFF);
+        preview.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, AodActivity.class)); }
+        });
+        add(column, preview, 8);
+
+        Button standbyPreview = button("Показать режим StandBy (Ожидание)", 0xFF1C1C1E, 0xFF0A84FF);
+        standbyPreview.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent intent = new Intent(MainActivity.this, AodActivity.class);
+                intent.putExtra("preview_standby", true);
+                startActivity(intent);
+            }
+        });
+        add(column, standbyPreview, 8);
+
+        Button dreamSettings = button("Настроить системную заставку StandBy", 0xFF1C1C1E, 0xFF0A84FF);
+        dreamSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDreamSettings(); }
+        });
+        add(column, dreamSettings, 8);
 
         TextView settingsTitle = new TextView(this);
         settingsTitle.setText("НАСТРОЙКИ РЕЖИМОВ");
         settingsTitle.setTextColor(0xFF8E8E93);
         settingsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         settingsTitle.setLetterSpacing(0.08f);
-        settingsTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        settingsTitle.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(24);
+        stLp.topMargin = dp(22);
         stLp.bottomMargin = dp(6);
         column.addView(settingsTitle, stLp);
 
-        standbyToggle = button("StandBy при зарядке: ВКЛ", 0xFF1C1C1E, 0xFFFFFFFF);
-        standbyToggle.setOnClickListener(v -> {
-            boolean cur = AodService.isStandByEnabled(this);
-            AodService.setStandByEnabled(this, !cur);
-            refresh();
+        standbyToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setStandByEnabled(MainActivity.this, !AodService.isStandByEnabled(MainActivity.this)); }
         });
-        add(column, standbyToggle, 8);
-
-        wallpaperToggle = button("Обои на AOD: ВКЛ", 0xFF1C1C1E, 0xFFFFFFFF);
-        wallpaperToggle.setOnClickListener(v -> {
-            boolean cur = AodService.isShowWallpaper(this);
-            AodService.setShowWallpaper(this, !cur);
-            refresh();
+        wallpaperToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setShowWallpaper(MainActivity.this, !AodService.isShowWallpaper(MainActivity.this)); }
         });
-        add(column, wallpaperToggle, 8);
-
-        notifToggle = button("Уведомления на AOD: ВКЛ", 0xFF1C1C1E, 0xFFFFFFFF);
-        notifToggle.setOnClickListener(v -> {
-            boolean cur = AodService.isShowNotifications(this);
-            AodService.setShowNotifications(this, !cur);
-            refresh();
+        mediaCardToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setShowMediaCard(MainActivity.this, !AodService.isShowMediaCard(MainActivity.this)); }
         });
-        add(column, notifToggle, 8);
-
-        notifContentToggle = button("Содержание уведомлений скрыто", 0xFF1C1C1E, 0xFFFFFFFF);
-        notifContentToggle.setOnClickListener(v -> {
-            boolean cur = AodService.isNotificationContentVisible(this);
-            AodService.setNotificationContentVisible(this, !cur);
-            refresh();
+        notifToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setShowNotifications(MainActivity.this, !AodService.isShowNotifications(MainActivity.this)); }
         });
-        add(column, notifContentToggle, 8);
-
-        nightModeToggle = button("Красный ночной режим StandBy: ВКЛ", 0xFF1C1C1E, 0xFFFFFFFF);
-        nightModeToggle.setOnClickListener(v -> {
-            boolean cur = AodService.isNightModeEnabled(this);
-            AodService.setNightModeEnabled(this, !cur);
-            refresh();
+        notifContentToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setNotificationContentVisible(MainActivity.this, !AodService.isNotificationContentVisible(MainActivity.this)); }
         });
-        add(column, nightModeToggle, 8);
-
-        sleepScheduleToggle = button("Расписание сна: ВЫКЛ", 0xFF1C1C1E, 0xFFFFFFFF);
-        sleepScheduleToggle.setOnClickListener(v -> {
-            AodService.setSleepScheduleEnabled(this, !AodService.isSleepScheduleEnabled(this));
-            refresh();
+        nightModeToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setNightModeEnabled(MainActivity.this, !AodService.isNightModeEnabled(MainActivity.this)); }
         });
-        add(column, sleepScheduleToggle, 8);
+        faceDownToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setFaceDownOffEnabled(MainActivity.this, !AodService.isFaceDownOffEnabled(MainActivity.this)); }
+        });
+        pocketToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setPocketModeEnabled(MainActivity.this, !AodService.isPocketModeEnabled(MainActivity.this)); }
+        });
+        motionWakeToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setMotionToWakeEnabled(MainActivity.this, !AodService.isMotionToWakeEnabled(MainActivity.this)); }
+        });
+        burnInToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setBurnInProtectionEnabled(MainActivity.this, !AodService.isBurnInProtectionEnabled(MainActivity.this)); }
+        });
+        sleepScheduleToggle = addToggle(column, new Runnable() {
+            @Override public void run() { AodService.setSleepScheduleEnabled(MainActivity.this, !AodService.isSleepScheduleEnabled(MainActivity.this)); }
+        });
 
         sleepScheduleTimes = button("Время сна: 22:00–07:00", 0xFF1C1C1E, 0xFFFFFFFF);
-        sleepScheduleTimes.setOnClickListener(v -> chooseSleepStart());
+        sleepScheduleTimes.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { chooseSleepStart(); }
+        });
         add(column, sleepScheduleTimes, 8);
 
         overlayPerm = button("Разрешить показ поверх окон", 0xFF1C1C1E, 0xFFFF453A);
-        overlayPerm.setOnClickListener(v -> openOverlaySettings());
+        overlayPerm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openOverlaySettings(); }
+        });
         add(column, overlayPerm, 14);
 
         batteryPerm = button("Не выключать в фоне", 0xFF1C1C1E, 0xFFFF9F0A);
-        batteryPerm.setOnClickListener(v -> openBatterySettings());
-        add(column, batteryPerm, 10);
+        batteryPerm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openBatterySettings(); }
+        });
+        add(column, batteryPerm, 8);
 
         notifPerm = button("Разрешить доступ к уведомлениям", 0xFF1C1C1E, 0xFF0A84FF);
-        notifPerm.setOnClickListener(v -> openNotificationSettings());
-        add(column, notifPerm, 10);
-
-        TextView help = new TextView(this);
-        help.setText("Как работают AOD и StandBy:\n\n"
-                + "• Always-On Display (AOD):\n"
-                + "При выключении экрана показывает приглушённый экран блокировки как на iPhone: "
-                + "затемнённые обои, крупные часы, дату, виджеты и уведомления с иконками. "
-                + "Снизу фонарик и камера. Поднятие телефона или касание на несколько секунд ярко показывает экран блокировки.\n\n"
-                + "• Режим StandBy («Ожидание»):\n"
-                + "Активируется, когда смартфон стоит на зарядке и повернут горизонтально. "
-                + "Экран превращается в прикроватную умную станцию: слева большие часы (тап по ним меняет стиль), "
-                + "справа виджеты календаря, заряда батареи и будильника.\n\n"
-                + "• Ночной режим StandBy:\n"
-                + "В темноте датчик освещенности автоматически переключает StandBy на мягкий красный свет без бликов.\n\n"
-                + "• Расписание сна:\n"
-                + "AOD не запускается в выбранные часы. По умолчанию расписание выключено.\n\n"
-                + "• Датчики и защита:\n"
-                + "Экран гаснет полностью в кармане или экраном вниз (датчик приближения), "
-                + "а также при включении режима энергосбережения.\n\n"
-                + "• Приватность уведомлений:\n"
-                + "По умолчанию на AOD видны только названия приложений. В настройках можно разрешить текст уведомлений.\n\n"
-                + honorSetupHelp());
-        help.setTextColor(0xFF6E6E73);
-        help.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        help.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        helpLp.topMargin = dp(26);
-        column.addView(help, helpLp);
+        notifPerm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openNotificationSettings(); }
+        });
+        add(column, notifPerm, 8);
 
         diag = new TextView(this);
         diag.setTextColor(0xFF6E6E73);
         diag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        diag.setTypeface(android.graphics.Typeface.MONOSPACE);
-        diag.setLineSpacing(dp(2), 1f);
+        diag.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         diagLp.topMargin = dp(22);
@@ -224,31 +205,39 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private String honorSetupHelp() {
-        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
-        if (!maker.contains("honor") && !maker.contains("huawei")) return "";
-        return "• Для HONOR / MagicOS:\n"
-                + "Откройте «Настройки → Приложения → Запуск приложений», выберите AOD и отключите "
-                + "автоматическое управление. Включите автозапуск, вторичный запуск и работу в фоне. "
-                + "Закрепите AOD в недавних приложениях и разрешите работу без оптимизации батареи. "
-                + "Если на телефоне включён системный AOD, выключите его во избежание конфликта. "
-                + "Названия пунктов зависят от версии MagicOS.";
+    private Button addToggle(LinearLayout column, final Runnable toggleAction) {
+        Button b = button("", 0xFF1C1C1E, 0xFFFFFFFF);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleAction.run();
+                refresh();
+            }
+        });
+        add(column, b, 8);
+        return b;
     }
 
     private void chooseSleepStart() {
-        int start = AodService.getSleepStartMinute(this);
-        new TimePickerDialog(this, (view, hour, minute) -> {
-            int startMinute = hour * 60 + minute;
-            int end = AodService.getSleepEndMinute(this);
-            new TimePickerDialog(this, (endView, endHour, endMinute) -> {
-                AodService.setSleepSchedule(this, startMinute, endHour * 60 + endMinute);
-                refresh();
-            }, end / 60, end % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
-        }, start / 60, start % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
+        final int start = AodService.getSleepStartMinute(this);
+        new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
+            @Override
+            public void onTimeSet(TimePicker view, int hour, int minute) {
+                final int startMinute = hour * 60 + minute;
+                int end = AodService.getSleepEndMinute(MainActivity.this);
+                new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                    @Override
+                    public void onTimeSet(TimePicker endView, int endHour, int endMinute) {
+                        AodService.setSleepSchedule(MainActivity.this, startMinute, endHour * 60 + endMinute);
+                        refresh();
+                    }
+                }, end / 60, end % 60, DateFormat.is24HourFormat(MainActivity.this)).show();
+            }
+        }, start / 60, start % 60, DateFormat.is24HourFormat(this)).show();
     }
 
     private String formatMinute(int value) {
-        return String.format(java.util.Locale.getDefault(), "%02d:%02d", value / 60, value % 60);
+        return String.format(Locale.getDefault(), "%02d:%02d", value / 60, value % 60);
     }
 
     private void add(LinearLayout parent, View view, float topMargin) {
@@ -272,10 +261,7 @@ public class MainActivity extends Activity {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         b.setTextColor(textColor);
         b.setGravity(Gravity.CENTER);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(16));
-        b.setBackground(bg);
+        setColor(b, color);
         b.setPadding(dp(16), dp(13), dp(16), dp(13));
         b.setStateListAnimator(null);
         b.setElevation(0);
@@ -286,20 +272,16 @@ public class MainActivity extends Activity {
         if (AodService.isEnabled(this)) {
             AodService.start(this, false);
         } else {
-            if (!Settings.canDrawOverlays(this)) {
-                openOverlaySettings();
-                return;
-            }
+            if (!Settings.canDrawOverlays(this)) { openOverlaySettings(); return; }
             AodService.start(this, true);
         }
         refresh();
     }
 
     private void openOverlaySettings() {
-        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + getPackageName()));
         try {
-            startActivity(intent);
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         }
@@ -315,9 +297,14 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) {}
+    }
+
+    private void openNotificationListenerList() {
         try {
-            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-        } catch (Exception ignored) {
+            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
         }
     }
 
@@ -325,26 +312,27 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             new AlertDialog.Builder(this)
                     .setTitle("Доступ к уведомлениям")
-                    .setMessage("Если доступ заблокирован после установки APK: откройте сведения "
-                            + "о приложении, нажмите ⋮ и выберите «Разрешить ограниченные настройки». "
-                            + "Вернитесь сюда и снова нажмите «Разрешить доступ к уведомлениям».")
-                    .setNegativeButton("Позже", null)
-                    .setPositiveButton("Сведения о приложении", (dialog, which) -> {
-                        Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:" + getPackageName()));
-                        startActivity(details);
+                    .setMessage("На Android 13+ после установки APK доступ может быть ограничен: "
+                            + "в сведениях о приложении нажмите ⋮ → «Разрешить ограниченные настройки», "
+                            + "затем откройте список уведомлений и включите AOD.")
+                    .setNeutralButton("Сведения о приложении", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        }
                     })
+                    .setPositiveButton("Открыть доступ", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            openNotificationListenerList();
+                        }
+                    })
+                    .setNegativeButton("Отмена", null)
                     .show();
             return;
         }
-        try {
-            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-        } catch (Exception e) {
-            try {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-            } catch (Exception ignored) {
-            }
-        }
+        openNotificationListenerList();
     }
 
     private void openDreamSettings() {
@@ -353,11 +341,15 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             new AlertDialog.Builder(this)
                     .setTitle("Системная заставка недоступна")
-                    .setMessage("Эта версия Android или MagicOS не открывает настройки DreamService. "
-                            + "Проверьте вручную: Настройки → Экран → Заставка.")
+                    .setMessage("Проверьте вручную: Настройки → Экран → Заставка.")
                     .setPositiveButton("ОК", null)
                     .show();
         }
+    }
+
+    private void styleToggle(Button b, String label, boolean on) {
+        b.setText(label + ": " + (on ? "ВКЛ" : "ВЫКЛ"));
+        b.setTextColor(on ? 0xFF30D158 : 0xFF8E8E93);
     }
 
     private void refresh() {
@@ -366,67 +358,51 @@ public class MainActivity extends Activity {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         boolean batteryOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
 
-        if (enabled && overlay) {
-            toggle.setText("Выключить AOD");
-            setColor(toggle, 0xFF2C2C2E);
-        } else {
-            toggle.setText("Включить AOD");
-            setColor(toggle, 0xFF0A84FF);
-        }
+        toggle.setText(enabled && overlay ? "Выключить AOD" : "Включить AOD");
+        setColor(toggle, enabled && overlay ? 0xFF2C2C2E : 0xFF0A84FF);
 
-        boolean sb = AodService.isStandByEnabled(this);
-        standbyToggle.setText("StandBy при зарядке: " + (sb ? "ВКЛ" : "ВЫКЛ"));
-        standbyToggle.setTextColor(sb ? 0xFF30D158 : 0xFF8E8E93);
+        styleToggle(standbyToggle, "StandBy при зарядке", AodService.isStandByEnabled(this));
+        styleToggle(wallpaperToggle, "Обои на AOD", AodService.isShowWallpaper(this));
+        styleToggle(mediaCardToggle, "Плеер (Now Playing)", AodService.isShowMediaCard(this));
+        styleToggle(notifToggle, "Уведомления на экране", AodService.isShowNotifications(this));
 
-        boolean wall = AodService.isShowWallpaper(this);
-        wallpaperToggle.setText("Обои на AOD: " + (wall ? "ВКЛ (обои)" : "ВЫКЛ (черный фон)"));
-        wallpaperToggle.setTextColor(wall ? 0xFF30D158 : 0xFF8E8E93);
-
-        boolean notif = AodService.isShowNotifications(this);
-        notifToggle.setText("Уведомления на экране: " + (notif ? "ВКЛ" : "ВЫКЛ"));
-        notifToggle.setTextColor(notif ? 0xFF30D158 : 0xFF8E8E93);
-
-        boolean showNotifContent = AodService.isNotificationContentVisible(this);
-        notifContentToggle.setText(showNotifContent
-                ? "Текст уведомлений: ПОКАЗЫВАТЬ"
-                : "Текст уведомлений: СКРЫТЬ");
-        notifContentToggle.setTextColor(showNotifContent ? 0xFFFF9F0A : 0xFF30D158);
+        boolean showContent = AodService.isNotificationContentVisible(this);
+        notifContentToggle.setText(showContent ? "Текст уведомлений: ПОКАЗЫВАТЬ" : "Текст уведомлений: СКРЫТЬ");
+        notifContentToggle.setTextColor(showContent ? 0xFFFF9F0A : 0xFF30D158);
 
         boolean night = AodService.isNightModeEnabled(this);
         nightModeToggle.setText("Красный ночной режим StandBy: " + (night ? "ВКЛ" : "ВЫКЛ"));
         nightModeToggle.setTextColor(night ? 0xFFFF453A : 0xFF8E8E93);
 
-        boolean schedule = AodService.isSleepScheduleEnabled(this);
-        sleepScheduleToggle.setText("Расписание сна: " + (schedule ? "ВКЛ" : "ВЫКЛ"));
-        sleepScheduleToggle.setTextColor(schedule ? 0xFF30D158 : 0xFF8E8E93);
+        styleToggle(faceDownToggle, "Гасить экраном вниз", AodService.isFaceDownOffEnabled(this));
+        styleToggle(pocketToggle, "Режим в кармане", AodService.isPocketModeEnabled(this));
+        styleToggle(motionWakeToggle, "Пробуждение при поднятии", AodService.isMotionToWakeEnabled(this));
+        styleToggle(burnInToggle, "Защита от выгорания OLED", AodService.isBurnInProtectionEnabled(this));
+        styleToggle(sleepScheduleToggle, "Расписание сна", AodService.isSleepScheduleEnabled(this));
+
         sleepScheduleTimes.setText("Время сна: "
                 + formatMinute(AodService.getSleepStartMinute(this)) + "–"
                 + formatMinute(AodService.getSleepEndMinute(this)));
 
         overlayPerm.setVisibility(overlay ? View.GONE : View.VISIBLE);
         batteryPerm.setVisibility(batteryOk ? View.GONE : View.VISIBLE);
-        boolean notifAccess = NotifService.hasAccess(this);
-        if (notifPerm != null) {
-            notifPerm.setVisibility(notifAccess ? View.GONE : View.VISIBLE);
-        }
+        notifPerm.setVisibility(NotifService.hasAccess(this) ? View.GONE : View.VISIBLE);
+
         status.setText((enabled ? "AOD включён" : "AOD выключен")
                 + (overlay ? " · разрешение есть" : " · нужно разрешение")
                 + (AodService.running ? " · служба работает" : " · служба не работает")
                 + (AodService.getLastError(this).isEmpty() ? "" : "\nОшибка: " + AodService.getLastError(this)));
-        if (diag != null) {
-            diag.setText("Журнал:\n" + Diag.tail(this, 5));
-        }
+
+        if (diag != null) diag.setText("Журнал:\n" + Diag.tail(this, 6));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (AodService.isEnabled(this) && Settings.canDrawOverlays(this)
-                && !AodService.running) {
-            Diag.log(this, "перезапускаю службу AOD при открытии приложения");
+        if (AodService.isEnabled(this) && Settings.canDrawOverlays(this) && !AodService.running) {
             AodService.start(this, true);
-            getWindow().getDecorView().postDelayed(() -> {
-                if (!isFinishing()) refresh();
+            getWindow().getDecorView().postDelayed(new Runnable() {
+                @Override public void run() { if (!isFinishing()) refresh(); }
             }, 800L);
         }
         refresh();
