@@ -272,9 +272,13 @@ public class AodService extends Service {
         setEnabled(this, true);
         try {
             startForeground(NOTIF_ID, buildNotification());
+            running = true;
             setLastError("");
         } catch (Exception e) {
+            running = false;
             setLastError(e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " — " + e.getMessage()));
+            stopSelf();
+            return START_NOT_STICKY;
         }
         return START_STICKY;
     }

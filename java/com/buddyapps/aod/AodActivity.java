@@ -281,7 +281,9 @@ public class AodActivity extends Activity implements SensorEventListener {
     };
 
     private long nextTickDelay() {
-        if (isStandBy && wideClockBox != null && wideClockBox.getVisibility() == View.VISIBLE) {
+        boolean lowBat = batteryPct >= 0 && batteryPct <= 25 && !batteryIsCharging;
+        if (!lowBat && !isNightMode && isStandBy
+                && wideClockBox != null && wideClockBox.getVisibility() == View.VISIBLE) {
             return 1000L;
         }
         long untilNextMinute = 60000L - (System.currentTimeMillis() % 60000L);
@@ -578,8 +580,10 @@ public class AodActivity extends Activity implements SensorEventListener {
         handler.removeCallbacks(hideToastPill);
         String label = !TextUtils.isEmpty(item.app) ? item.app : "Уведомление";
         String initial = label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.getDefault()) : "•";
-        String title = !TextUtils.isEmpty(item.title) ? item.title : label;
-        String body = !TextUtils.isEmpty(item.text) ? item.text : label;
+        boolean showContent = AodService.isNotificationContentVisible(this) && !item.isPrivate;
+        String title = showContent && !TextUtils.isEmpty(item.title) ? item.title : label;
+        String body = showContent && !TextUtils.isEmpty(item.text) ? item.text
+                : (item.isPrivate ? "Скрытое содержимое" : "Новое уведомление");
 
         toastPillBadge.setText(initial);
         toastPillTitle.setText(title);
@@ -2066,12 +2070,18 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
-            proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
-            if (proximity != null) sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
-            lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
-            if (lightSensor != null) sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
-            accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            if (accelerometer != null) sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
+            if (AodService.isPocketModeEnabled(this)) {
+                proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+                if (proximity != null) sensorManager.registerListener(this, proximity, SensorManager.SENSOR_DELAY_NORMAL);
+            }
+            if (AodService.isNightModeEnabled(this) || AodService.isAdaptiveDimEnabled(this)) {
+                lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+                if (lightSensor != null) sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
+            }
+            if (AodService.isFaceDownOffEnabled(this) || AodService.isMotionToWakeEnabled(this)) {
+                accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (accelerometer != null) sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
+            }
         }
 
         if (orientationListener != null && orientationListener.canDetectOrientation()) orientationListener.enable();
