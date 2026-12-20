@@ -2,6 +2,7 @@ package com.buddyapps.aod;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -97,6 +98,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private LinearLayout chargingPill;
     private TextView chargingPillText;
     private boolean notifStackExpanded = false;
+    private boolean unlocking = false;
     private long lastNotifTimeMs = 0L;
     private final Runnable hideChargingPill = new Runnable() {
         @Override public void run() {
@@ -632,7 +634,11 @@ public class AodActivity extends Activity implements SensorEventListener {
                             brighten();
                             return true;
                         }
-                        if (Math.abs(dy) > dp(60)) {
+                        if (dy < -dp(55)) {
+                            unlockSeamlessly();
+                            return true;
+                        }
+                        if (dy > dp(60)) {
                             dismiss();
                             return true;
                         }
@@ -1911,6 +1917,50 @@ public class AodActivity extends Activity implements SensorEventListener {
         } catch (Exception e) {
             Toast.makeText(this, "Камера не открылась", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void restoreAfterCancel() {
+        unlocking = false;
+        if (root != null) {
+            root.animate().cancel();
+            root.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setInterpolator(IOS_EASE).setDuration(220L).start();
+        }
+    }
+
+    private void unlockSeamlessly() {
+        if (unlocking || isFinishing()) return;
+        unlocking = true;
+        if (root != null) {
+            root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            root.animate().cancel();
+            root.animate().alpha(0f).scaleX(1.045f).scaleY(1.045f).translationY(-dp(26))
+                    .setInterpolator(IOS_EASE).setDuration(160L).start();
+        }
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) {
+                km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                    @Override
+                    public void onDismissSucceeded() {
+                        dismiss();
+                    }
+                    @Override
+                    public void onDismissCancelled() {
+                        restoreAfterCancel();
+                    }
+                    @Override
+                    public void onDismissError() {
+                        restoreAfterCancel();
+                    }
+                });
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { dismiss(); }
+        }, 150L);
     }
 
     private void dismiss() {
