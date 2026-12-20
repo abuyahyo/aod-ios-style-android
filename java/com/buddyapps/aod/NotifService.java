@@ -175,8 +175,18 @@ public class NotifService extends NotificationListenerService {
             item.contentIntent = n.contentIntent;
             item.app = getAppLabel(pkg);
             item.icon = getAppIcon(pkg);
+            if (item.icon == null && n.getLargeIcon() != null) {
+                try { item.icon = n.getLargeIcon().loadDrawable(this); } catch (Exception ignored) {}
+            }
             if (item.icon == null && n.getSmallIcon() != null) {
-                try { item.icon = n.getSmallIcon().loadDrawable(this); } catch (Exception ignored) {}
+                try {
+                    Drawable sm = n.getSmallIcon().loadDrawable(this);
+                    if (sm != null) {
+                        sm = sm.mutate();
+                        sm.setTint(0xF2FFFFFF);
+                        item.icon = sm;
+                    }
+                } catch (Exception ignored) {}
             }
             return item;
         } catch (Exception e) { return null; }

@@ -97,6 +97,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private LinearLayout chargingPill;
     private TextView chargingPillText;
     private boolean notifStackExpanded = false;
+    private long lastNotifTimeMs = 0L;
     private final Runnable hideChargingPill = new Runnable() {
         @Override public void run() {
             if (chargingPill != null) {
@@ -1396,6 +1397,12 @@ public class AodActivity extends Activity implements SensorEventListener {
             statusNotifs.setText("Уведомлений: " + total);
         }
 
+        long newestTime = list.get(0).time;
+        if (lastNotifTimeMs > 0L && newestTime > lastNotifTimeMs && onScreen && !covered && !faceDown) {
+            pulseOnNotification();
+        }
+        lastNotifTimeMs = Math.max(lastNotifTimeMs, newestTime);
+
         notifBox.setVisibility(View.VISIBLE);
         int maxShown = notifStackExpanded ? Math.min(4, list.size()) : 1;
         for (int i = 0; i < maxShown; i++) {
@@ -1462,21 +1469,32 @@ public class AodActivity extends Activity implements SensorEventListener {
         row.setPadding(dp(12), dp(10), dp(14), dp(10));
         row.setBackground(glassBackground(0x22FFFFFF, 22, true));
 
-        ImageView icon = new ImageView(this);
         int size = dp(36);
-        if (item.icon != null) icon.setImageDrawable(item.icon);
-        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        icon.setClipToOutline(true);
-        icon.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
-            }
-        });
-        if (item.icon == null) icon.setBackground(glassBackground(0x44FFFFFF, 10, false));
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(size, size);
         iconLp.rightMargin = dp(12);
-        row.addView(icon, iconLp);
+        if (item.icon != null) {
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(item.icon);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setClipToOutline(true);
+            icon.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(10));
+                }
+            });
+            row.addView(icon, iconLp);
+        } else {
+            TextView mono = new TextView(this);
+            String appLabel = TextUtils.isEmpty(item.app) ? "•" : item.app.substring(0, 1).toUpperCase(Locale.getDefault());
+            mono.setText(appLabel);
+            mono.setTextColor(0xF2FFFFFF);
+            mono.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            mono.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            mono.setGravity(Gravity.CENTER);
+            mono.setBackground(glassBackground(0x2EFFFFFF, 10, true));
+            row.addView(mono, iconLp);
+        }
 
         LinearLayout textCol = new LinearLayout(this);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -1555,6 +1573,17 @@ public class AodActivity extends Activity implements SensorEventListener {
             if (pm != null && pm.isPowerSaveMode()) dismiss();
         } catch (Exception ignored) {
         }
+    }
+
+    private void pulseOnNotification() {
+        if (covered || faceDown) return;
+        boolean entering = !brightened;
+        brightened = true;
+        animateBrightness(BRIGHT, WAKE_TRANSITION_MS);
+        applyWallpaperMood(true);
+        if (entering) animateWakeTransition();
+        handler.removeCallbacks(dimAgain);
+        handler.postDelayed(dimAgain, 3500L);
     }
 
     private void brighten() {
