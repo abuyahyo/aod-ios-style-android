@@ -2212,6 +2212,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
                     @Override
                     public void onDismissSucceeded() {
+                        HomeLauncherActivity.lastUnlockAt = System.currentTimeMillis();
                         dismiss();
                     }
                     @Override
@@ -2227,6 +2228,7 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
         } catch (Exception ignored) {
         }
+        HomeLauncherActivity.lastUnlockAt = System.currentTimeMillis();
         handler.postDelayed(new Runnable() {
             @Override public void run() { dismiss(); }
         }, 150L);
