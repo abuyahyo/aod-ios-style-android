@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,8 +30,16 @@ jobs:
           ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0" \
           bash ./build-apk.sh .
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: aod-ios-style-android
           path: build/app.apk
+
+      - name: Publish APK to Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AOD Latest Build
+          make_latest: "true"
+          files: build/app.apk
