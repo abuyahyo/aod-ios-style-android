@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.BatteryManager;
@@ -183,6 +184,7 @@ public class AodService extends Service {
         if (pm != null && pm.isPowerSaveMode()) return;
         if (isSleepTime(this)) return;
         if (isBatteryTooLow(this)) return;
+        if (isCallInProgress(this)) return;
         if (AodActivity.showing) return;
         if (System.currentTimeMillis() - AodActivity.lastDismiss < 2500) return;
         cancelPendingLaunch();
@@ -192,6 +194,7 @@ public class AodService extends Service {
                 pendingLaunch = null;
                 PowerManager check = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (check != null && check.isInteractive()) return;
+                if (isCallInProgress(AodService.this)) return;
                 launchAod(0);
             }
         };
@@ -199,7 +202,7 @@ public class AodService extends Service {
     }
 
     private void launchAod(final int attempt) {
-        if (AodActivity.showing) return;
+        if (AodActivity.showing || isCallInProgress(this)) return;
         Intent intent = new Intent(this, AodActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION
@@ -289,4 +292,18 @@ public class AodService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
+
+    /** True during carrier or VoIP calls (zero extra permissions). */
+    public static boolean isCallInProgress(Context c) {
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            int mode = am.getMode();
+            return mode == AudioManager.MODE_RINGTONE
+                    || mode == AudioManager.MODE_IN_CALL
+                    || mode == AudioManager.MODE_IN_COMMUNICATION;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
 }

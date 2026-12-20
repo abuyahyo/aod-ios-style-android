@@ -99,7 +99,29 @@ public class AodActivity extends Activity implements SensorEventListener {
     private View[] standByDots = new View[3];
     private LinearLayout chargingPill;
     private TextView chargingPillText;
+    private LinearLayout toastPill;
+    private TextView toastPillBadge;
+    private TextView toastPillTitle;
+    private TextView toastPillBody;
+    private final Runnable hideToastPill = new Runnable() {
+        @Override
+        public void run() {
+            if (toastPill != null) {
+                toastPill.animate().alpha(0f).scaleX(0.82f).scaleY(0.82f)
+                        .translationY(-dp(16))
+                        .setDuration(240L)
+                        .setInterpolator(IOS_EASE)
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (toastPill != null) toastPill.setVisibility(View.GONE);
+                            }
+                        }).start();
+            }
+        }
+    };
     private boolean notifStackExpanded = false;
+    private boolean animateNotifExpand = false;
     private boolean unlocking = false;
     private long lastNotifTimeMs = 0L;
     private final Runnable hideChargingPill = new Runnable() {
@@ -517,16 +539,61 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void showChargingDynamicPill() {
         if (chargingPill == null || chargingPillText == null) return;
         handler.removeCallbacks(hideChargingPill);
+        handler.removeCallbacks(hideToastPill);
+        if (toastPill != null) toastPill.setVisibility(View.GONE);
+        // Two-beat iOS charging haptic ritual
+        chargingPill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (chargingPill != null && !isFinishing()) {
+                    chargingPill.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                }
+            }
+        }, 110L);
+
         chargingPillText.setText("Зарядка · " + batteryPct + "%");
         chargingPill.setVisibility(View.VISIBLE);
         chargingPill.setAlpha(0f);
         chargingPill.setScaleX(0.75f);
         chargingPill.setScaleY(0.75f);
         chargingPill.setTranslationY(-dp(18));
-        chargingPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+        chargingPill.animate().alpha(1f).scaleX(1.04f).scaleY(1.04f).translationY(0f)
                 .setInterpolator(IOS_EASE)
-                .setDuration(380L).start();
+                .setDuration(320L)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (chargingPill != null) {
+                            chargingPill.animate().scaleX(1f).scaleY(1f)
+                                    .setDuration(180L).setInterpolator(IOS_EASE).start();
+                        }
+                    }
+                }).start();
         handler.postDelayed(hideChargingPill, 3200L);
+    }
+
+    private void showNotificationToastPill(NotifService.Item item) {
+        if (toastPill == null || item == null) return;
+        handler.removeCallbacks(hideToastPill);
+        String label = !TextUtils.isEmpty(item.app) ? item.app : "Уведомление";
+        String initial = label.length() > 0 ? label.substring(0, 1).toUpperCase(Locale.getDefault()) : "•";
+        String title = !TextUtils.isEmpty(item.title) ? item.title : label;
+        String body = !TextUtils.isEmpty(item.text) ? item.text : label;
+
+        toastPillBadge.setText(initial);
+        toastPillTitle.setText(title);
+        toastPillBody.setText(body);
+        toastPill.setVisibility(View.VISIBLE);
+        toastPill.setAlpha(0f);
+        toastPill.setScaleX(0.84f);
+        toastPill.setScaleY(0.84f);
+        toastPill.setTranslationY(-dp(18));
+        toastPill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        toastPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setInterpolator(IOS_EASE)
+                .setDuration(320L).start();
+        handler.postDelayed(hideToastPill, 3500L);
     }
 
     private void applyWallpaperBlur() {
@@ -618,7 +685,16 @@ public class AodActivity extends Activity implements SensorEventListener {
 
                     @Override
                     public boolean onDoubleTap(MotionEvent e) {
-                        dismiss();
+                        if (brightened) {
+                            brightened = false;
+                            raisedBright = false;
+                            handler.removeCallbacks(dimAgain);
+                            root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            animateBrightness(getAodBrightness(), 280L);
+                            applyWallpaperMood(false);
+                        } else {
+                            dismiss();
+                        }
                         return true;
                     }
 
@@ -682,6 +758,65 @@ public class AodActivity extends Activity implements SensorEventListener {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         cpLp.topMargin = dp(24);
         root.addView(chargingPill, cpLp);
+
+        toastPill = new LinearLayout(this);
+        toastPill.setOrientation(LinearLayout.HORIZONTAL);
+        toastPill.setGravity(Gravity.CENTER_VERTICAL);
+        toastPill.setPadding(dp(12), dp(8), dp(16), dp(8));
+        GradientDrawable toastBg = new GradientDrawable();
+        toastBg.setColor(0xE81C1C1E);
+        toastBg.setCornerRadius(dp(24));
+        toastBg.setStroke(dp(1), 0x26FFFFFF);
+        toastPill.setBackground(toastBg);
+        toastPill.setVisibility(View.GONE);
+
+        toastPillBadge = new TextView(this);
+        toastPillBadge.setTextColor(0xFFFFFFFF);
+        toastPillBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        toastPillBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        toastPillBadge.setGravity(Gravity.CENTER);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(0xFF0A84FF);
+        toastPillBadge.setBackground(badgeBg);
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        tbLp.rightMargin = dp(10);
+        toastPill.addView(toastPillBadge, tbLp);
+
+        LinearLayout toastTextCol = new LinearLayout(this);
+        toastTextCol.setOrientation(LinearLayout.VERTICAL);
+        toastPillTitle = new TextView(this);
+        toastPillTitle.setTextColor(0xFFF2F2F7);
+        toastPillTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        toastPillTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        toastPillTitle.setMaxLines(1);
+        toastPillTitle.setEllipsize(TextUtils.TruncateAt.END);
+        toastTextCol.addView(toastPillTitle);
+
+        toastPillBody = new TextView(this);
+        toastPillBody.setTextColor(0xB3EBEBF5);
+        toastPillBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        toastPillBody.setMaxLines(1);
+        toastPillBody.setEllipsize(TextUtils.TruncateAt.END);
+        toastTextCol.addView(toastPillBody);
+
+        toastPill.addView(toastTextCol, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        toastPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                handler.removeCallbacks(hideToastPill);
+                hideToastPill.run();
+                brighten();
+            }
+        });
+        FrameLayout.LayoutParams tpLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        tpLp.topMargin = dp(24);
+        tpLp.leftMargin = dp(24);
+        tpLp.rightMargin = dp(24);
+        root.addView(toastPill, tpLp);
 
         root.setOnTouchListener(new View.OnTouchListener() {
             @Override
@@ -1450,24 +1585,51 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         long newestTime = list.get(0).time;
         if (lastNotifTimeMs > 0L && newestTime > lastNotifTimeMs && onScreen && !covered && !faceDown) {
+            showNotificationToastPill(list.get(0));
             pulseOnNotification();
         }
         lastNotifTimeMs = Math.max(lastNotifTimeMs, newestTime);
 
         notifBox.setVisibility(View.VISIBLE);
         int maxShown = notifStackExpanded ? Math.min(4, list.size()) : 1;
+        boolean doAnimate = animateNotifExpand;
+        animateNotifExpand = false;
         for (int i = 0; i < maxShown; i++) {
             View card = notificationCard(list.get(i));
             notifBox.addView(card, notificationCardLp());
+            if (doAnimate && i > 0) {
+                card.setAlpha(0f);
+                card.setTranslationY(-dp(12));
+                card.setScaleX(0.96f);
+                card.setScaleY(0.96f);
+                card.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setStartDelay(i * 35L)
+                        .setDuration(260L)
+                        .setInterpolator(IOS_EASE)
+                        .start();
+            }
         }
         if (!notifStackExpanded && list.size() > 1) {
             View stackRim = new View(this);
-            stackRim.setBackground(glassBackground(0x14FFFFFF, 14, true));
+            stackRim.setBackground(glassBackground(0x18FFFFFF, 14, true));
             LinearLayout.LayoutParams rimLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
             rimLp.leftMargin = dp(16);
             rimLp.rightMargin = dp(16);
             rimLp.topMargin = -dp(2);
+            stackRim.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    notifStackExpanded = true;
+                    animateNotifExpand = true;
+                    renderNotifications();
+                    brighten();
+                }
+            });
             notifBox.addView(stackRim, rimLp);
 
             TextView more = new TextView(this);
@@ -1480,6 +1642,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 @Override public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     notifStackExpanded = true;
+                    animateNotifExpand = true;
                     renderNotifications();
                     brighten();
                 }
@@ -1497,6 +1660,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 @Override public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     notifStackExpanded = false;
+                    animateNotifExpand = false;
                     renderNotifications();
                     brighten();
                 }
@@ -1883,6 +2047,10 @@ public class AodActivity extends Activity implements SensorEventListener {
     @Override
     protected void onResume() {
         super.onResume();
+        if (AodService.isCallInProgress(this)) {
+            finish();
+            return;
+        }
         onScreen = true;
         showing = true;
 
