@@ -467,8 +467,8 @@ public class AodActivity extends Activity implements SensorEventListener {
                 portraitClock.animate().cancel();
                 portraitClock.animate()
                         .alpha(bright ? 1f : 0.74f)
-                        .scaleX(bright ? 0.752f : 0.74f)
-                        .scaleY(bright ? 1.44f : 1.42f)
+                        .scaleX(bright ? 1.015f : 1f)
+                        .scaleY(bright ? 1.015f : 1f)
                         .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
@@ -550,21 +550,22 @@ public class AodActivity extends Activity implements SensorEventListener {
             default: clockColor = 0xFFF2F2F7; break; // Белый
         }
         if (portraitClock != null) {
-            portraitClock.setTypeface(clockTf);
-            portraitClock.setTextColor(clockColor);
             int sz = AodService.getClockSizePreset(this);
-            if (sz == 0) {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 102);
-                portraitClock.setScaleX(0.92f);
-                portraitClock.setScaleY(1.06f);
-            } else if (sz == 1) {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 116);
-                portraitClock.setScaleX(0.80f);
-                portraitClock.setScaleY(1.24f);
+            if (fontIdx == 0 && sz >= 1) {
+                // Native tall condensed typeface (zero fake scaleX/scaleY distortion or collision!)
+                portraitClock.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
             } else {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 128);
-                portraitClock.setScaleX(0.74f);
-                portraitClock.setScaleY(1.42f);
+                portraitClock.setTypeface(clockTf);
+            }
+            portraitClock.setTextColor(clockColor);
+            portraitClock.setScaleX(1f);
+            portraitClock.setScaleY(1f);
+            if (sz == 0) {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 88);
+            } else if (sz == 1) {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 106);
+            } else {
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 122);
             }
         }
         if (portraitDate != null) {
@@ -732,9 +733,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         // Dominant iOS Lock Screen clock
         portraitClock = new TextView(this);
         portraitClock.setTextColor(0xF5FFFFFF);
-        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 128);
-        portraitClock.setScaleX(0.74f);
-        portraitClock.setScaleY(1.42f);
+        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 118);
+        portraitClock.setScaleX(1f);
+        portraitClock.setScaleY(1f);
         portraitClock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         portraitClock.setFontFeatureSettings("tnum");
         portraitClock.setLetterSpacing(-0.04f);
@@ -744,7 +745,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitClock.setShadowLayer(12f, 0f, 2f, 0x55000000);
         LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clockLp.topMargin = dp(2);
+        clockLp.topMargin = dp(8);
         portraitContent.addView(portraitClock, clockLp);
 
         // Sleek inline iOS Lock Screen widget strip (no heavy chunky gray boxes)
@@ -754,7 +755,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         widgetsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams widgetsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        widgetsLp.topMargin = dp(18);
+        widgetsLp.topMargin = dp(20);
 
         // 1) Alarm compact pill
         widgetsRow.addView(buildAlarmPill(), new LinearLayout.LayoutParams(
@@ -798,7 +799,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         shortLp.leftMargin = dp(24);
         shortLp.rightMargin = dp(24);
-        shortLp.bottomMargin = dp(26);
+        shortLp.bottomMargin = dp(18);
         portraitContent.addView(shortcuts, shortLp);
         applyLockScreenCustomization();
 
@@ -1298,8 +1299,8 @@ public class AodActivity extends Activity implements SensorEventListener {
             FrameLayout.LayoutParams trackLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
             LinearLayout.LayoutParams wrapTrackLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-            wrapTrackLp.topMargin = dp(6);
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
+            wrapTrackLp.topMargin = dp(7);
             textCol.addView(track, wrapTrackLp);
             final FrameLayout tRef = track;
             final View fRef = fill;
@@ -1602,7 +1603,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void animateClockView(View clock) {
         if (clock == null || clock.getVisibility() != View.VISIBLE) return;
         float restY = clock.getTranslationY();
-        float targetScaleY = (clock == portraitClock) ? 1.42f : 1f;
+        float targetScaleY = 1f;
         clock.animate().cancel();
         clock.setAlpha(0.84f);
         clock.setScaleX(0.975f);
