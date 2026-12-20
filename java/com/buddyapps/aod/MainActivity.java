@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
 
     private IosSwitch sleepScheduleSwitch;
     private TextView sleepTimeValue;
+    private View sleepTimeRow;
+    private View sleepTimeDiv;
     private TextView clockFontValue;
     private TextView clockColorValue;
     private TextView dimLevelValue;
@@ -214,29 +216,33 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { openNotificationSettings(); }
                 });
 
-        // Preview section
-        sectionHeader(column, "ПРЕДПРОСМОТР");
-        LinearLayout previewCard = createCard(column);
-        buildActionRow(previewCard, "Экран AOD (Портрет)", null, 0xFF0A84FF,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        startActivity(new Intent(MainActivity.this, AodActivity.class));
-                    }
-                });
-        addDivider(previewCard);
-        buildActionRow(previewCard, "Режим StandBy (Ожидание)", null, 0xFF30D158,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        Intent intent = new Intent(MainActivity.this, AodActivity.class);
-                        intent.putExtra("preview_standby", true);
-                        startActivity(intent);
-                    }
-                });
-        addDivider(previewCard);
-        buildActionRow(previewCard, "Системная заставка StandBy", null, 0xFF8E8E93,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { openDreamSettings(); }
-                });
+        // Sleek compact side-by-side preview bar (saves vertical space)
+        LinearLayout previewBar = new LinearLayout(this);
+        previewBar.setOrientation(LinearLayout.HORIZONTAL);
+        TextView pvPortrait = makeActionPill("Предпросмотр AOD", 0xFF1C1C1E, 0xFFFFFFFF);
+        pvPortrait.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                startActivity(new Intent(MainActivity.this, AodActivity.class));
+            }
+        });
+        TextView pvStandBy = makeActionPill("Режим StandBy", 0xFF1C1C1E, 0xFF0A84FF);
+        pvStandBy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                Intent intent = new Intent(MainActivity.this, AodActivity.class);
+                intent.putExtra("preview_standby", true);
+                startActivity(intent);
+            }
+        });
+        previewBar.addView(pvPortrait, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Space pvGap = new Space(this);
+        previewBar.addView(pvGap, new LinearLayout.LayoutParams(dp(8), 1));
+        previewBar.addView(pvStandBy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.topMargin = dp(4);
+        column.addView(previewBar, pbLp);
 
         // Lock Screen customizer section
         sectionHeader(column, "ЭКРАН БЛОКИРОВКИ");
@@ -258,7 +264,9 @@ public class MainActivity extends Activity {
         previewClock = new TextView(this);
         previewClock.setText("13:05");
         previewClock.setTextColor(0xFFF2F2F7);
-        previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+        previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
+        previewClock.setScaleX(0.80f);
+        previewClock.setScaleY(1.20f);
         previewClock.setFontFeatureSettings("tnum");
         previewClock.setIncludeFontPadding(false);
         previewClock.setGravity(Gravity.CENTER);
@@ -367,7 +375,7 @@ public class MainActivity extends Activity {
                 });
         addDivider(displayCard);
         notifContentSwitch = addSwitchRow(displayCard, "Текст уведомлений",
-                "Если выключено — только значок", 0xFFFF9F0A,
+                "Если выключено — только значок", 0xFF34C759,
                 new Runnable() {
                     @Override public void run() {
                         AodService.setNotificationContentVisible(MainActivity.this,
@@ -376,7 +384,7 @@ public class MainActivity extends Activity {
                 });
         addDivider(displayCard);
         nightModeSwitch = addSwitchRow(displayCard, "Красный ночной режим",
-                "В темноте StandBy переходит в красный", 0xFFFF453A,
+                "В темноте StandBy переходит в красный", 0xFF34C759,
                 new Runnable() {
                     @Override public void run() {
                         AodService.setNightModeEnabled(MainActivity.this,
@@ -385,7 +393,7 @@ public class MainActivity extends Activity {
                 });
         addDivider(displayCard);
         blurSwitch = addSwitchRow(displayCard, "Размытие обоев (Blur)",
-                "Эффект матового стекла на Android 12+", 0xFF0A84FF,
+                "Эффект матового стекла на Android 12+", 0xFF34C759,
                 new Runnable() {
                     @Override public void run() {
                         AodService.setBlurEnabled(MainActivity.this,
@@ -403,7 +411,7 @@ public class MainActivity extends Activity {
                 });
         addDivider(displayCard);
         autoAdaptSwitch = addSwitchRow(displayCard, "Авто-адаптация под систему",
-                "Учёт выреза экрана и цветов обоев", 0xFF0A84FF,
+                "Учёт выреза экрана и цветов обоев", 0xFF34C759,
                 new Runnable() {
                     @Override public void run() {
                         AodService.setAutoAdaptEnabled(MainActivity.this,
@@ -463,32 +471,28 @@ public class MainActivity extends Activity {
                                 !AodService.isSleepScheduleEnabled(MainActivity.this));
                     }
                 });
-        addDivider(sleepCard);
+        sleepTimeDiv = addDivider(sleepCard);
         sleepTimeValue = addValueRow(sleepCard, "Время сна", "22:00–07:00",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { chooseSleepStart(); }
                 });
+        sleepTimeRow = (View) sleepTimeValue.getParent();
 
-        // Elevated System Integration (Accessibility + ADB/Shizuku)
-        sectionHeader(column, "СИСТЕМНАЯ ИНТЕГРАЦИЯ");
-        LinearLayout sysIntCard = createCard(column);
+        // Single clean System card (no unused ADB clutter)
+        sectionHeader(column, "СИСТЕМА");
+        final LinearLayout diagCard = createCard(column);
 
-        a11yValue = addValueRow(sysIntCard, "Accessibility Service", "Выкл",
+        a11yValue = addValueRow(diagCard, "Accessibility Service", "Выкл",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openAccessibilitySettings(); }
                 });
-        addDivider(sysIntCard);
-        securePermValue = addValueRow(sysIntCard, "ADB / Shizuku", "Нет",
+        addDivider(diagCard);
+        addValueRow(diagCard, "Системная заставка", "Настроить",
                 new View.OnClickListener() {
-                    @Override public void onClick(View v) { showSecurePermDialog(); }
+                    @Override public void onClick(View v) { openDreamSettings(); }
                 });
-        addDivider(sysIntCard);
-        sysAodValue = addValueRow(sysIntCard, "Системный AOD", "—",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { toggleSystemAod(); }
-                });
-        addDivider(sysIntCard);
-        calibrationValue = addValueRow(sysIntCard, "Калибровка часов", "Авто",
+        addDivider(diagCard);
+        calibrationValue = addValueRow(diagCard, "Калибровка часов", "Авто",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -496,10 +500,7 @@ public class MainActivity extends Activity {
                         refresh();
                     }
                 });
-
-        // Clean collapsible diagnostics card (stock Settings feel)
-        sectionHeader(column, "СИСТЕМА");
-        final LinearLayout diagCard = createCard(column);
+        addDivider(diagCard);
         final TextView diagToggleVal = addValueRow(diagCard, "Диагностика", "Скрыта",
                 new View.OnClickListener() {
                     @Override
@@ -555,6 +556,19 @@ public class MainActivity extends Activity {
         lp.leftMargin = dp(16);
         card.addView(line, lp);
         return line;
+    }
+
+    private TextView makeActionPill(String text, int bgColor, int textColor) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(textColor);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(rounded(bgColor, 16));
+        tv.setPadding(dp(12), dp(13), dp(12), dp(13));
+        attachPressFeedback(tv);
+        return tv;
     }
 
     private void attachPressFeedback(final View v) {
@@ -1148,7 +1162,10 @@ public class MainActivity extends Activity {
         motionWakeSwitch.setChecked(AodService.isMotionToWakeEnabled(this), true);
         burnInSwitch.setChecked(AodService.isBurnInProtectionEnabled(this), true);
 
-        sleepScheduleSwitch.setChecked(AodService.isSleepScheduleEnabled(this), true);
+        boolean sleepOn = AodService.isSleepScheduleEnabled(this);
+        sleepScheduleSwitch.setChecked(sleepOn, true);
+        if (sleepTimeRow != null) sleepTimeRow.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
+        if (sleepTimeDiv != null) sleepTimeDiv.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
         sleepTimeValue.setText(formatMinute(AodService.getSleepStartMinute(this))
                 + "–" + formatMinute(AodService.getSleepEndMinute(this)));
 
