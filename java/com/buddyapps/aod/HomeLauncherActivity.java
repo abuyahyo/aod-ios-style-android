@@ -76,7 +76,7 @@ public class HomeLauncherActivity extends Activity {
     private static final String PREFS = "ios_launcher_prefs";
     private static final String KEY_DOCK = "pinned_dock_pkgs";
     private static final int COLS = 4;
-    private static final int FIRST_PAGE_ITEMS = 12; // 3 rows of 4 below widgets
+    private static final int FIRST_PAGE_ITEMS = 20; // 5 rows of 4 below widgets
     private static final int OTHER_PAGE_ITEMS = 20; // 5 rows of 4
 
     public static volatile long lastUnlockAt = 0L;
@@ -297,7 +297,7 @@ public class HomeLauncherActivity extends Activity {
         dockRow.setGravity(Gravity.CENTER);
         dockRow.setPadding(dp(14), dp(12), dp(14), dp(12));
         GradientDrawable dockBg = new GradientDrawable();
-        dockBg.setColor(0x34FFFFFF);
+        dockBg.setColor(0x402C2C2E);
         dockBg.setCornerRadius(dp(30));
         dockBg.setStroke(dp(1), 0x26FFFFFF);
         dockRow.setBackground(dockBg);
@@ -346,7 +346,7 @@ public class HomeLauncherActivity extends Activity {
         dateCard.setOrientation(LinearLayout.VERTICAL);
         dateCard.setGravity(Gravity.CENTER_VERTICAL);
         dateCard.setPadding(dp(16), dp(14), dp(16), dp(14));
-        dateCard.setBackground(glassCardBg(0x301C1C1E));
+        dateCard.setBackground(glassCardBg(0x9E1C1C1E));
 
         wMonth = new TextView(this);
         wMonth.setTextColor(0xFFFF453A);
@@ -378,7 +378,7 @@ public class HomeLauncherActivity extends Activity {
         statCard.setOrientation(LinearLayout.VERTICAL);
         statCard.setGravity(Gravity.CENTER_VERTICAL);
         statCard.setPadding(dp(16), dp(14), dp(16), dp(14));
-        statCard.setBackground(glassCardBg(0x301C1C1E));
+        statCard.setBackground(glassCardBg(0x9E1C1C1E));
 
         TextView sh = new TextView(this);
         sh.setText("СТАТУС");
@@ -418,7 +418,7 @@ public class HomeLauncherActivity extends Activity {
 
     private void buildSpotlightOverlay() {
         spotlightOverlay = new FrameLayout(this);
-        spotlightOverlay.setBackgroundColor(0xD8000000);
+        spotlightOverlay.setBackgroundColor(0xF00B0B0E);
         spotlightOverlay.setVisibility(View.GONE);
         spotlightOverlay.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -534,11 +534,11 @@ public class HomeLauncherActivity extends Activity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(glassCardBg(0x28FFFFFF));
+            row.setBackground(glassCardBg(0xFF1C1C1E));
 
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(app.icon);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             clipSquircle(iv, dp(10));
             row.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
@@ -717,7 +717,7 @@ public class HomeLauncherActivity extends Activity {
                 glp.width = 0;
                 glp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 glp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-                glp.bottomMargin = dp(18);
+                glp.bottomMargin = dp(14);
                 grid.addView(tile, glp);
             }
             page.addView(grid, new LinearLayout.LayoutParams(
@@ -765,7 +765,11 @@ public class HomeLauncherActivity extends Activity {
         int iconSize = dp(showLabel ? 58 : 56);
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(app.icon);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable iconBg = new GradientDrawable();
+        iconBg.setColor(0x22000000);
+        iconBg.setCornerRadius(Math.round(iconSize * 0.22f));
+        iv.setBackground(iconBg);
         clipSquircle(iv, Math.round(iconSize * 0.22f));
         tile.addView(iv, new LinearLayout.LayoutParams(iconSize, iconSize));
 
@@ -821,36 +825,105 @@ public class HomeLauncherActivity extends Activity {
     }
 
     private void showAppMenu(final AppEntry app) {
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF51C1C1E);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0x26FFFFFF);
+        sheet.setBackground(bg);
+
+        // Header: icon + app name
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(18), dp(14), dp(18), dp(12));
+        ImageView hiv = new ImageView(this);
+        hiv.setImageDrawable(app.icon);
+        hiv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        clipSquircle(hiv, dp(8));
+        hdr.addView(hiv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView htv = new TextView(this);
+        htv.setText(app.label);
+        htv.setTextColor(0xFFF2F2F7);
+        htv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        htv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        htv.setPadding(dp(12), 0, 0, 0);
+        htv.setMaxLines(1);
+        htv.setEllipsize(TextUtils.TruncateAt.END);
+        hdr.addView(htv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sheet.addView(hdr);
+
+        addMenuDivider(sheet);
+        addMenuRow(sheet, "Открыть", 0xFFF2F2F7, new Runnable() {
+            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); launchApp(app); }
+        });
+        addMenuDivider(sheet);
         boolean inDock = dockApps.contains(app);
-        String dockLabel = inDock ? "Убрать из Дока" : "Закрепить в Доке";
-        String[] options = app.isSystem
-                ? new String[] { "Открыть", dockLabel, "О приложении" }
-                : new String[] { "Открыть", dockLabel, "О приложении", "Удалить" };
-        new AlertDialog.Builder(this)
-                .setTitle(app.label)
-                .setItems(options, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            launchApp(app);
-                        } else if (which == 1) {
-                            togglePinDock(app);
-                        } else if (which == 2) {
-                            try {
-                                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                                i.setData(Uri.parse("package:" + app.pkg));
-                                startActivity(i);
-                            } catch (Exception ignored) {}
-                        } else if (which == 3) {
-                            try {
-                                Intent i = new Intent(Intent.ACTION_DELETE);
-                                i.setData(Uri.parse("package:" + app.pkg));
-                                startActivity(i);
-                            } catch (Exception ignored) {}
-                        }
-                    }
-                })
-                .show();
+        addMenuRow(sheet, inDock ? "Убрать из Дока" : "Закрепить в Доке", 0xFFF2F2F7, new Runnable() {
+            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); togglePinDock(app); }
+        });
+        addMenuDivider(sheet);
+        addMenuRow(sheet, "О приложении", 0xFFF2F2F7, new Runnable() {
+            @Override public void run() {
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
+                try {
+                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    i.setData(Uri.parse("package:" + app.pkg));
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            }
+        });
+        if (!app.isSystem) {
+            addMenuDivider(sheet);
+            addMenuRow(sheet, "Удалить", 0xFFFF453A, new Runnable() {
+                @Override public void run() {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    try {
+                        Intent i = new Intent(Intent.ACTION_DELETE);
+                        i.setData(Uri.parse("package:" + app.pkg));
+                        startActivity(i);
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(sheet).create();
+        dlgRef[0] = dlg;
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dlg.getWindow().setDimAmount(0.55f);
+        }
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            int w = Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(64));
+            dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void addMenuDivider(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(0x1EFFFFFF);
+        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f))));
+    }
+
+    private void addMenuRow(LinearLayout parent, String label, int color, final Runnable action) {
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setTextColor(color);
+        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        row.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        row.setPadding(dp(18), dp(14), dp(18), dp(14));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                action.run();
+            }
+        });
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void launchApp(AppEntry app) {
