@@ -14,6 +14,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -485,8 +486,8 @@ public class AodActivity extends Activity implements SensorEventListener {
                 portraitClock.animate().cancel();
                 portraitClock.animate()
                         .alpha(bright ? 1f : 0.74f)
-                        .scaleX(bright ? 1.015f : 1f)
-                        .scaleY(bright ? 1.076f : 1.06f)
+                        .scaleX(bright ? 0.812f : 0.80f)
+                        .scaleY(bright ? 1.238f : 1.22f)
                         .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
@@ -736,7 +737,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         // Dominant iOS Lock Screen clock
         portraitClock = new TextView(this);
         portraitClock.setTextColor(0xF5FFFFFF);
-        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 106);
+        portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 114);
+        portraitClock.setScaleX(0.80f);
+        portraitClock.setScaleY(1.22f);
         portraitClock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         portraitClock.setFontFeatureSettings("tnum");
         portraitClock.setLetterSpacing(-0.04f);
@@ -1320,12 +1323,33 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
         card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        card.addView(mediaButton("‹", new Runnable() { @Override public void run() { NotifService.skipPrev(); } }));
-        card.addView(mediaButton(m.playing ? "❚❚" : "▶", new Runnable() { @Override public void run() { NotifService.togglePlayPause(); } }));
-        card.addView(mediaButton("›", new Runnable() { @Override public void run() { NotifService.skipNext(); } }));
+        card.addView(mediaGlyphButton(MediaGlyphView.PREV, new Runnable() { @Override public void run() { NotifService.skipPrev(); } }));
+        card.addView(mediaGlyphButton(m.playing ? MediaGlyphView.PAUSE : MediaGlyphView.PLAY, new Runnable() { @Override public void run() { NotifService.togglePlayPause(); } }));
+        card.addView(mediaGlyphButton(MediaGlyphView.NEXT, new Runnable() { @Override public void run() { NotifService.skipNext(); } }));
 
         mediaBox.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private View mediaGlyphButton(int kind, final Runnable action) {
+        FrameLayout wrap = new FrameLayout(this);
+        MediaGlyphView glyph = new MediaGlyphView(this, kind);
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER);
+        wrap.addView(glyph, glp);
+        wrap.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                brighten();
+                action.run();
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() { renderMediaCard(); }
+                }, 250);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(36));
+        wrap.setLayoutParams(lp);
+        return wrap;
     }
 
     private TextView mediaButton(String label, final Runnable action) {
@@ -1554,7 +1578,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void animateClockView(View clock) {
         if (clock == null || clock.getVisibility() != View.VISIBLE) return;
         float restY = clock.getTranslationY();
-        float targetScaleY = (clock == portraitClock) ? 1.06f : 1f;
+        float targetScaleY = (clock == portraitClock) ? 1.22f : 1f;
         clock.animate().cancel();
         clock.setAlpha(0.84f);
         clock.setScaleX(0.975f);
@@ -2196,6 +2220,58 @@ public class AodActivity extends Activity implements SensorEventListener {
                     dayPaint.setColor(c >= 5 ? wkndColor : numColor);
                     canvas.drawText(String.valueOf(d), cx, ty, dayPaint);
                 }
+            }
+        }
+    }
+
+    private static final class MediaGlyphView extends View {
+        static final int PLAY = 0;
+        static final int PAUSE = 1;
+        static final int PREV = 2;
+        static final int NEXT = 3;
+        private final int kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        MediaGlyphView(Context context, int kind) {
+            super(context);
+            this.kind = kind;
+            p.setColor(0xF2FFFFFF);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            path.reset();
+            if (kind == PLAY) {
+                path.moveTo(w * 0.26f, h * 0.16f);
+                path.lineTo(w * 0.84f, h * 0.50f);
+                path.lineTo(w * 0.26f, h * 0.84f);
+                path.close();
+                canvas.drawPath(path, p);
+            } else if (kind == PAUSE) {
+                float bw = w * 0.22f;
+                canvas.drawRoundRect(w * 0.22f, h * 0.18f, w * 0.22f + bw, h * 0.82f, bw * 0.35f, bw * 0.35f, p);
+                canvas.drawRoundRect(w * 0.56f, h * 0.18f, w * 0.56f + bw, h * 0.82f, bw * 0.35f, bw * 0.35f, p);
+            } else if (kind == PREV) {
+                float bar = w * 0.12f;
+                canvas.drawRoundRect(w * 0.14f, h * 0.22f, w * 0.14f + bar, h * 0.78f, bar * 0.4f, bar * 0.4f, p);
+                path.moveTo(w * 0.82f, h * 0.20f);
+                path.lineTo(w * 0.30f, h * 0.50f);
+                path.lineTo(w * 0.82f, h * 0.80f);
+                path.close();
+                canvas.drawPath(path, p);
+            } else {
+                float bar = w * 0.12f;
+                path.moveTo(w * 0.18f, h * 0.20f);
+                path.lineTo(w * 0.70f, h * 0.50f);
+                path.lineTo(w * 0.18f, h * 0.80f);
+                path.close();
+                canvas.drawPath(path, p);
+                canvas.drawRoundRect(w * 0.74f, h * 0.22f, w * 0.74f + bar, h * 0.78f, bar * 0.4f, bar * 0.4f, p);
             }
         }
     }

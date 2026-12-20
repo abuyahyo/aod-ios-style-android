@@ -175,6 +175,9 @@ public class NotifService extends NotificationListenerService {
             item.contentIntent = n.contentIntent;
             item.app = getAppLabel(pkg);
             item.icon = getAppIcon(pkg);
+            if (item.icon == null && n.getSmallIcon() != null) {
+                try { item.icon = n.getSmallIcon().loadDrawable(this); } catch (Exception ignored) {}
+            }
             return item;
         } catch (Exception e) { return null; }
     }
@@ -185,9 +188,33 @@ public class NotifService extends NotificationListenerService {
             PackageManager pm = getPackageManager();
             ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
             String label = String.valueOf(pm.getApplicationLabel(info));
-            labelCache.put(pkg, label);
-            return label;
-        } catch (Exception e) { return pkg; }
+            if (!TextUtils.isEmpty(label) && !label.equals(pkg)) {
+                labelCache.put(pkg, label);
+                return label;
+            }
+        } catch (Exception ignored) {}
+        String friendly = friendlyPackageName(pkg);
+        labelCache.put(pkg, friendly);
+        return friendly;
+    }
+
+    private String friendlyPackageName(String pkg) {
+        if (pkg == null) return "Приложение";
+        String low = pkg.toLowerCase();
+        if (low.contains("googlequicksearchbox")) return "Google";
+        if (low.contains("youtube")) return "YouTube";
+        if (low.contains("whatsapp")) return "WhatsApp";
+        if (low.contains("telegram") || low.contains("messenger.t")) return "Telegram";
+        if (low.contains("instagram")) return "Instagram";
+        if (low.contains("android.gm")) return "Gmail";
+        if (low.contains("vending")) return "Google Play";
+        if (low.contains("chrome")) return "Chrome";
+        if (low.contains("spotify")) return "Spotify";
+        if (low.contains("calendar")) return "Календарь";
+        int dot = pkg.lastIndexOf('.');
+        String last = dot >= 0 && dot < pkg.length() - 1 ? pkg.substring(dot + 1) : pkg;
+        if (last.length() > 1) return Character.toUpperCase(last.charAt(0)) + last.substring(1);
+        return pkg;
     }
 
     private Drawable getAppIcon(String pkg) {
