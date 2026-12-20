@@ -82,6 +82,8 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     // Portrait UI
     private LinearLayout portraitContent;
+    private LinearLayout portraitWidgetsRow;
+    private LinearLayout portraitShortcutsRow;
     private View wallpaperScrim;
     private TextView portraitClock;
     private TextView portraitDate;
@@ -148,7 +150,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         public void run() {
             brightened = false;
             if (!isFinishing() && !covered && !faceDown) {
-                animateBrightness(DIM, WAKE_TRANSITION_MS);
+                animateBrightness(getAodBrightness(), 900L);
                 applyWallpaperMood(false);
             }
         }
@@ -405,12 +407,90 @@ public class AodActivity extends Activity implements SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    private float getAodScrimAlpha() {
+        int lvl = AodService.getDimLevel(this);
+        if (lvl == 0) return 1.0f;      // Очень темно
+        if (lvl == 2) return 0.72f;     // Светлее
+        return 0.90f;                   // Баланс
+    }
+
+    private float getAodBrightness() {
+        int lvl = AodService.getDimLevel(this);
+        if (lvl == 0) return 0.03f;
+        if (lvl == 2) return 0.11f;
+        return DIM;
+    }
+
     private void applyWallpaperMood(boolean bright) {
+        long dur = bright ? WAKE_TRANSITION_MS : 900L;
         if (wallpaperScrim != null) {
             wallpaperScrim.animate().cancel();
-            wallpaperScrim.animate().alpha(bright ? 0.30f : 1f)
+            wallpaperScrim.animate().alpha(bright ? 0.22f : getAodScrimAlpha())
                     .setInterpolator(new DecelerateInterpolator(2f))
-                    .setDuration(WAKE_TRANSITION_MS).start();
+                    .setDuration(dur).start();
+        }
+        // Smooth iOS 16–18 Lock Screen <-> AOD layer dimming (zero pixel jump)
+        if (!isStandBy) {
+            if (portraitClock != null) {
+                portraitClock.animate().cancel();
+                portraitClock.animate()
+                        .alpha(bright ? 1f : 0.74f)
+                        .scaleX(bright ? 1.015f : 1f)
+                        .scaleY(bright ? 1.076f : 1.06f)
+                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setDuration(dur).start();
+            }
+            if (portraitDate != null) {
+                portraitDate.animate().cancel();
+                portraitDate.animate().alpha(bright ? 1f : 0.72f)
+                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setDuration(dur).start();
+            }
+            if (portraitWidgetsRow != null && portraitWidgetsRow.getVisibility() == View.VISIBLE) {
+                portraitWidgetsRow.animate().cancel();
+                portraitWidgetsRow.animate().alpha(bright ? 1f : 0.58f)
+                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setDuration(dur).start();
+            }
+            if (portraitShortcutsRow != null) {
+                portraitShortcutsRow.animate().cancel();
+                portraitShortcutsRow.animate().alpha(bright ? 1f : 0.36f)
+                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setDuration(dur).start();
+            }
+        }
+    }
+
+    private void applyLockScreenCustomization() {
+        int fontIdx = AodService.getClockFont(this);
+        Typeface clockTf;
+        switch (fontIdx) {
+            case 1: clockTf = Typeface.create("sans-serif-medium", Typeface.NORMAL); break;
+            case 2: clockTf = Typeface.create("sans-serif-light", Typeface.NORMAL); break;
+            case 3: clockTf = Typeface.create("serif", Typeface.BOLD); break;
+            default: clockTf = Typeface.create("sans-serif", Typeface.BOLD); break;
+        }
+        int colorIdx = AodService.getClockColor(this);
+        int clockColor;
+        switch (colorIdx) {
+            case 1: clockColor = 0xFFAAD8FF; break; // Ледяной
+            case 2: clockColor = 0xFFFFD678; break; // Золотой
+            case 3: clockColor = 0xFFFF7B72; break; // Коралл
+            default: clockColor = 0xFFF2F2F7; break; // Белый
+        }
+        if (portraitClock != null) {
+            portraitClock.setTypeface(clockTf);
+            portraitClock.setTextColor(clockColor);
+        }
+        if (portraitDate != null) {
+            portraitDate.setTextColor((clockColor & 0x00FFFFFF) | 0xD9000000);
+        }
+        if (standByHour != null) standByHour.setTypeface(clockTf);
+        if (standByMin != null) standByMin.setTypeface(clockTf);
+        if (standByClockWide != null) standByClockWide.setTypeface(clockTf);
+
+        if (portraitWidgetsRow != null) {
+            portraitWidgetsRow.setVisibility(AodService.isShowWidgets(this) ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -508,6 +588,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         // Sleek inline iOS Lock Screen widget strip (no heavy chunky gray boxes)
         LinearLayout widgetsRow = new LinearLayout(this);
+        portraitWidgetsRow = widgetsRow;
         widgetsRow.setOrientation(LinearLayout.HORIZONTAL);
         widgetsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams widgetsLp = new LinearLayout.LayoutParams(
@@ -546,6 +627,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         // Bottom ergonomic shortcuts (higher off screen edge, subtle press scale)
         LinearLayout shortcuts = new LinearLayout(this);
+        portraitShortcutsRow = shortcuts;
         shortcuts.setOrientation(LinearLayout.HORIZONTAL);
         shortcuts.setGravity(Gravity.CENTER_VERTICAL);
         shortcuts.addView(circleButton(true));
@@ -557,6 +639,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         shortLp.rightMargin = dp(24);
         shortLp.bottomMargin = dp(26);
         portraitContent.addView(shortcuts, shortLp);
+        applyLockScreenCustomization();
 
         // Subtle iOS Home Indicator bar
         View homeBar = new View(this);
@@ -1211,7 +1294,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void animateWakeTransition() {
-        if (!isStandBy) animateClockView(portraitClock);
+        if (!isStandBy) return;
         else if (standByClockStyle == 1) animateClockView(analogClock);
         else if (standByClockStyle == 2) { animateClockView(standByClockWide); animateClockView(standByClockWideSec); }
         else { animateClockView(standByHour); animateClockView(standByMin); }
@@ -1279,6 +1362,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
         if (miniMonthView != null) miniMonthView.refresh();
 
+        applyLockScreenCustomization();
         updateAlarmDisplays();
         updateBatteryDisplays();
     }

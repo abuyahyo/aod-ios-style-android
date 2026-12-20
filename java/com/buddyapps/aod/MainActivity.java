@@ -61,6 +61,13 @@ public class MainActivity extends Activity {
 
     private IosSwitch sleepScheduleSwitch;
     private TextView sleepTimeValue;
+    private TextView clockFontValue;
+    private TextView clockColorValue;
+    private TextView dimLevelValue;
+    private IosSwitch showWidgetsSwitch;
+    private static final String[] FONT_LABELS = {"Жирный", "Средний", "Тонкий", "Классик"};
+    private static final String[] COLOR_LABELS = {"Белый", "Ледяной", "Золотой", "Коралл"};
+    private static final String[] DIM_LABELS = {"Очень темно", "Баланс", "Светлее"};
 
     private TextView diag;
 
@@ -211,6 +218,34 @@ public class MainActivity extends Activity {
         buildActionRow(previewCard, "Системная заставка StandBy", null, 0xFF8E8E93,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openDreamSettings(); }
+                });
+
+        // Lock Screen customizer section
+        sectionHeader(column, "ЭКРАН БЛОКИРОВКИ");
+        LinearLayout lockCard = createCard(column);
+
+        clockFontValue = addValueRow(lockCard, "Шрифт часов", FONT_LABELS[0],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseClockFont(); }
+                });
+        addDivider(lockCard);
+        clockColorValue = addValueRow(lockCard, "Цвет часов", COLOR_LABELS[0],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseClockColor(); }
+                });
+        addDivider(lockCard);
+        dimLevelValue = addValueRow(lockCard, "Яркость в AOD", DIM_LABELS[1],
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseDimLevel(); }
+                });
+        addDivider(lockCard);
+        showWidgetsSwitch = addSwitchRow(lockCard, "Виджеты под часами",
+                "Будильник, батарея и календарь", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setShowWidgets(MainActivity.this,
+                                !AodService.isShowWidgets(MainActivity.this));
+                    }
                 });
 
         // Display & Appearance section
@@ -516,6 +551,54 @@ public class MainActivity extends Activity {
         return val;
     }
 
+    private void chooseClockFont() {
+        int current = Math.max(0, Math.min(FONT_LABELS.length - 1, AodService.getClockFont(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("Шрифт часов")
+                .setSingleChoiceItems(FONT_LABELS, current, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AodService.setClockFont(MainActivity.this, which);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void chooseClockColor() {
+        int current = Math.max(0, Math.min(COLOR_LABELS.length - 1, AodService.getClockColor(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("Цвет часов")
+                .setSingleChoiceItems(COLOR_LABELS, current, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AodService.setClockColor(MainActivity.this, which);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void chooseDimLevel() {
+        int current = Math.max(0, Math.min(DIM_LABELS.length - 1, AodService.getDimLevel(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("Яркость в AOD")
+                .setSingleChoiceItems(DIM_LABELS, current, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AodService.setDimLevel(MainActivity.this, which);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void chooseSleepStart() {
         final int start = AodService.getSleepStartMinute(this);
         new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
@@ -669,6 +752,23 @@ public class MainActivity extends Activity {
 
         overlayPermDiv.setVisibility(!overlay && (!batteryOk || !notifOk) ? View.VISIBLE : View.GONE);
         batteryPermDiv.setVisibility(!batteryOk && !notifOk ? View.VISIBLE : View.GONE);
+
+        // Lock Screen customizer
+        if (clockFontValue != null) {
+            int f = Math.max(0, Math.min(FONT_LABELS.length - 1, AodService.getClockFont(this)));
+            clockFontValue.setText(FONT_LABELS[f]);
+        }
+        if (clockColorValue != null) {
+            int c = Math.max(0, Math.min(COLOR_LABELS.length - 1, AodService.getClockColor(this)));
+            clockColorValue.setText(COLOR_LABELS[c]);
+        }
+        if (dimLevelValue != null) {
+            int d = Math.max(0, Math.min(DIM_LABELS.length - 1, AodService.getDimLevel(this)));
+            dimLevelValue.setText(DIM_LABELS[d]);
+        }
+        if (showWidgetsSwitch != null) {
+            showWidgetsSwitch.setChecked(AodService.isShowWidgets(this), true);
+        }
 
         // Switches
         standbySwitch.setChecked(AodService.isStandByEnabled(this), true);

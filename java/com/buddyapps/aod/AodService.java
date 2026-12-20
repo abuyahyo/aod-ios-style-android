@@ -62,6 +62,14 @@ public class AodService extends Service {
     static void setBurnInProtectionEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("burn_in_protection", v).apply(); }
     static int getStandByStyle(Context context) { return prefs(context).getInt("standby_style", 0); }
     static void setStandByStyle(Context context, int style) { prefs(context).edit().putInt("standby_style", style).apply(); }
+    static int getClockFont(Context context) { return prefs(context).getInt("clock_font", 0); }
+    static void setClockFont(Context context, int v) { prefs(context).edit().putInt("clock_font", v).apply(); }
+    static int getClockColor(Context context) { return prefs(context).getInt("clock_color", 0); }
+    static void setClockColor(Context context, int v) { prefs(context).edit().putInt("clock_color", v).apply(); }
+    static boolean isShowWidgets(Context context) { return prefs(context).getBoolean("show_widgets", true); }
+    static void setShowWidgets(Context context, boolean v) { prefs(context).edit().putBoolean("show_widgets", v).apply(); }
+    static int getDimLevel(Context context) { return prefs(context).getInt("aod_dim_level", 1); }
+    static void setDimLevel(Context context, int v) { prefs(context).edit().putInt("aod_dim_level", v).apply(); }
     static String getLastError(Context context) { return prefs(context).getString("last_error", ""); }
     private void setLastError(String message) {
         prefs(this).edit().putString("last_error", message == null ? "" : message).apply();
