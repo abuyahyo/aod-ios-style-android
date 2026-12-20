@@ -426,65 +426,6 @@ public class MainActivity extends Activity {
                     }
                 });
 
-        // Sensors & Battery section
-        sectionHeader(column, "ДАТЧИКИ И ЗАЩИТА");
-        LinearLayout sensorCard = createCard(column);
-
-        faceDownSwitch = addSwitchRow(sensorCard, "Гасить экраном вниз", null, 0xFF34C759,
-                new Runnable() {
-                    @Override public void run() {
-                        AodService.setFaceDownOffEnabled(MainActivity.this,
-                                !AodService.isFaceDownOffEnabled(MainActivity.this));
-                    }
-                });
-        addDivider(sensorCard);
-        pocketSwitch = addSwitchRow(sensorCard, "Режим в кармане", null, 0xFF34C759,
-                new Runnable() {
-                    @Override public void run() {
-                        AodService.setPocketModeEnabled(MainActivity.this,
-                                !AodService.isPocketModeEnabled(MainActivity.this));
-                    }
-                });
-        addDivider(sensorCard);
-        motionWakeSwitch = addSwitchRow(sensorCard, "Пробуждение при поднятии", null, 0xFF34C759,
-                new Runnable() {
-                    @Override public void run() {
-                        AodService.setMotionToWakeEnabled(MainActivity.this,
-                                !AodService.isMotionToWakeEnabled(MainActivity.this));
-                    }
-                });
-        addDivider(sensorCard);
-        burnInSwitch = addSwitchRow(sensorCard, "Защита от выгорания OLED", null, 0xFF34C759,
-                new Runnable() {
-                    @Override public void run() {
-                        AodService.setBurnInProtectionEnabled(MainActivity.this,
-                                !AodService.isBurnInProtectionEnabled(MainActivity.this));
-                    }
-                });
-        addDivider(sensorCard);
-        lowBatteryValue = addValueRow(sensorCard, "Отключать при заряде", "15%",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { chooseLowBattery(); }
-                });
-
-        // Sleep schedule section
-        sectionHeader(column, "РАСПИСАНИЕ СНА");
-        LinearLayout sleepCard = createCard(column);
-
-        sleepScheduleSwitch = addSwitchRow(sleepCard, "Включать по расписанию", null, 0xFF34C759,
-                new Runnable() {
-                    @Override public void run() {
-                        AodService.setSleepScheduleEnabled(MainActivity.this,
-                                !AodService.isSleepScheduleEnabled(MainActivity.this));
-                    }
-                });
-        sleepTimeDiv = addDivider(sleepCard);
-        sleepTimeValue = addValueRow(sleepCard, "Время сна", "22:00–07:00",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { chooseSleepStart(); }
-                });
-        sleepTimeRow = (View) sleepTimeValue.getParent();
-
         // Single clean System card (no unused ADB clutter)
         sectionHeader(column, "СИСТЕМА");
         final LinearLayout diagCard = createCard(column);
@@ -1193,14 +1134,7 @@ public class MainActivity extends Activity {
         if (blurSwitch != null) blurSwitch.setChecked(AodService.isBlurEnabled(this), true);
         if (adaptiveDimSwitch != null) adaptiveDimSwitch.setChecked(AodService.isAdaptiveDimEnabled(this), true);
         if (autoAdaptSwitch != null) autoAdaptSwitch.setChecked(AodService.isAutoAdaptEnabled(this), true);
-        if (lowBatteryValue != null) {
-            int lb = AodService.getLowBatteryThreshold(this);
-            String label = "15%";
-            for (int i = 0; i < LOW_BAT_VALUES.length; i++) {
-                if (LOW_BAT_VALUES[i] == lb) { label = LOW_BAT_LABELS[i]; break; }
-            }
-            lowBatteryValue.setText(label);
-        }
+
 
         // Switches
         standbySwitch.setChecked(AodService.isStandByEnabled(this), true);
@@ -1210,17 +1144,7 @@ public class MainActivity extends Activity {
         notifContentSwitch.setChecked(AodService.isNotificationContentVisible(this), true);
         nightModeSwitch.setChecked(AodService.isNightModeEnabled(this), true);
 
-        faceDownSwitch.setChecked(AodService.isFaceDownOffEnabled(this), true);
-        pocketSwitch.setChecked(AodService.isPocketModeEnabled(this), true);
-        motionWakeSwitch.setChecked(AodService.isMotionToWakeEnabled(this), true);
-        burnInSwitch.setChecked(AodService.isBurnInProtectionEnabled(this), true);
 
-        boolean sleepOn = AodService.isSleepScheduleEnabled(this);
-        sleepScheduleSwitch.setChecked(sleepOn, true);
-        if (sleepTimeRow != null) sleepTimeRow.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
-        if (sleepTimeDiv != null) sleepTimeDiv.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
-        sleepTimeValue.setText(formatMinute(AodService.getSleepStartMinute(this))
-                + "–" + formatMinute(AodService.getSleepEndMinute(this)));
 
         View dv = findViewById(android.R.id.content);
         if (dv != null) {
