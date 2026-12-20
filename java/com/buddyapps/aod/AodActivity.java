@@ -427,30 +427,10 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void addWallpaper(FrameLayout parent) {
         wallpaperScrim = new View(this);
-        int topCol = 0x96000000;
-        int midCol = 0xB4000000;
-        int botCol = 0xDA000000;
-        if (AodService.isAutoAdaptEnabled(this) && Build.VERSION.SDK_INT >= 27) {
-            try {
-                WallpaperManager wm = WallpaperManager.getInstance(this);
-                WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_LOCK);
-                if (wc == null) wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
-                if (wc != null && wc.getPrimaryColor() != null) {
-                    int rgb = wc.getPrimaryColor().toArgb() & 0x00FFFFFF;
-                    int r = ((rgb >> 16) & 0xFF) / 5;
-                    int g = ((rgb >> 8) & 0xFF) / 5;
-                    int b = (rgb & 0xFF) / 5;
-                    int tint = (r << 16) | (g << 8) | b;
-                    topCol = 0x98000000 | tint;
-                    midCol = 0xB6000000 | tint;
-                    botCol = 0xDC000000;
-                }
-            } catch (Exception ignored) {
-            }
-        }
+        // Pure neutral OLED black scrim (no muddy wallpaper tinting)
         GradientDrawable scrimDrawable = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{topCol, midCol, botCol});
+                new int[]{0x96000000, 0xB4000000, 0xDA000000});
         wallpaperScrim.setBackground(scrimDrawable);
         wallpaperScrim.setAlpha(1f);
         parent.addView(wallpaperScrim, new FrameLayout.LayoutParams(
