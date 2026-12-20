@@ -1,6 +1,8 @@
 package com.buddyapps.aod;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
+import android.animation.ValueAnimator;
 import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
@@ -75,6 +77,7 @@ public class HomeLauncherActivity extends Activity {
     private static final PathInterpolator IOS_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
     private static final String PREFS = "ios_launcher_prefs";
     private static final String KEY_DOCK = "pinned_dock_pkgs";
+    private static final String KEY_ORDER = "custom_app_order";
     private static final int COLS = 4;
     private static final int FIRST_PAGE_ITEMS = 20; // 5 rows of 4 below widgets
     private static final int OTHER_PAGE_ITEMS = 20; // 5 rows of 4
@@ -111,12 +114,16 @@ public class HomeLauncherActivity extends Activity {
     private TextView wAlarm;
 
     private int currentPage = 0;
+    private ValueAnimator pageAnimator;
     private int pageCount = 1;
     private int topInset = 0;
     private int bottomInset = 0;
     private int batteryPct = -1;
     private boolean batteryCharging = false;
     private boolean firstLaunch = true;
+    private boolean editMode = false;
+    private AppEntry selectedForSwap = null;
+    private TextView doneEditPill;
 
     private final BroadcastReceiver pkgReceiver = new BroadcastReceiver() {
         @Override
@@ -231,11 +238,7 @@ public class HomeLauncherActivity extends Activity {
                     pager.post(new Runnable() {
                         @Override
                         public void run() {
-                            pager.smoothScrollTo(finalTarget * pageW, 0);
-                            if (finalTarget != currentPage) {
-                                currentPage = finalTarget;
-                                updateDots();
-                            }
+                            animateToPage(finalTarget, pageW);
                         }
                     });
                     return dragging;
@@ -314,6 +317,31 @@ public class HomeLauncherActivity extends Activity {
         buildSpotlightOverlay();
         root.addView(spotlightOverlay);
 
+        doneEditPill = new TextView(this);
+        doneEditPill.setText("Готово");
+        doneEditPill.setTextColor(0xFFFFFFFF);
+        doneEditPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        doneEditPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        doneEditPill.setPadding(dp(18), dp(8), dp(18), dp(8));
+        GradientDrawable doneBg = new GradientDrawable();
+        doneBg.setColor(0xE60A84FF);
+        doneBg.setCornerRadius(dp(18));
+        doneEditPill.setBackground(doneBg);
+        doneEditPill.setVisibility(View.GONE);
+        doneEditPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                exitEditMode();
+            }
+        });
+        FrameLayout.LayoutParams doneLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        doneLp.topMargin = dp(42);
+        doneLp.rightMargin = dp(18);
+        root.addView(doneEditPill, doneLp);
+
         // Safe insets padding
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
@@ -329,6 +357,11 @@ public class HomeLauncherActivity extends Activity {
                         0, Math.max(dp(10), bottomInset + dp(4)));
                 spotlightOverlay.setPadding(dp(18), Math.max(dp(24), topInset + dp(18)),
                         dp(18), Math.max(dp(18), bottomInset + dp(12)));
+                if (doneEditPill != null && doneEditPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) doneEditPill.getLayoutParams();
+                    dlp.topMargin = Math.max(dp(18), topInset + dp(8));
+                    doneEditPill.setLayoutParams(dlp);
+                }
                 return insets;
             }
         });
@@ -490,7 +523,9 @@ public class HomeLauncherActivity extends Activity {
         }
         spotlightOverlay.setVisibility(View.VISIBLE);
         spotlightOverlay.setAlpha(0f);
-        spotlightOverlay.animate().alpha(1f).setDuration(200L).setInterpolator(IOS_EASE).start();
+        spotlightOverlay.setTranslationY(-dp(22));
+        spotlightOverlay.animate().alpha(1f).translationY(0f)
+                .setDuration(240L).setInterpolator(IOS_EASE).withLayer().start();
         spotlightInput.setText("");
         renderSpotlightResults("");
         spotlightInput.requestFocus();
@@ -508,7 +543,8 @@ public class HomeLauncherActivity extends Activity {
         if (imm != null && spotlightInput != null) {
             imm.hideSoftInputFromWindow(spotlightInput.getWindowToken(), 0);
         }
-        spotlightOverlay.animate().alpha(0f).setDuration(180L).setInterpolator(IOS_EASE)
+        spotlightOverlay.animate().alpha(0f).translationY(-dp(18))
+                .setDuration(190L).setInterpolator(IOS_EASE).withLayer()
                 .withEndAction(new Runnable() {
                     @Override
                     public void run() {
@@ -589,9 +625,15 @@ public class HomeLauncherActivity extends Activity {
             allApps.add(e);
         }
 
+        final List<String> savedOrder = getSavedOrderPkgs();
         Collections.sort(allApps, new Comparator<AppEntry>() {
             @Override
             public int compare(AppEntry a, AppEntry b) {
+                int ia = savedOrder.indexOf(a.pkg + "/" + a.cls);
+                int ib = savedOrder.indexOf(b.pkg + "/" + b.cls);
+                if (ia >= 0 && ib >= 0) return ia - ib;
+                if (ia >= 0) return -1;
+                if (ib >= 0) return 1;
                 return a.label.compareToIgnoreCase(b.label);
             }
         });
@@ -619,6 +661,75 @@ public class HomeLauncherActivity extends Activity {
             sb.append(pkgs.get(i));
         }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_DOCK, sb.toString()).apply();
+    }
+
+    private List<String> getSavedOrderPkgs() {
+        List<String> out = new ArrayList<String>();
+        String raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_ORDER, "");
+        if (!TextUtils.isEmpty(raw)) {
+            for (String p : raw.split(",")) {
+                if (!TextUtils.isEmpty(p)) out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private void saveCurrentOrder() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < allApps.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(allApps.get(i).pkg).append("/").append(allApps.get(i).cls);
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_ORDER, sb.toString()).apply();
+    }
+
+    private void enterEditMode(AppEntry initial) {
+        editMode = true;
+        selectedForSwap = initial;
+        if (doneEditPill != null) {
+            doneEditPill.setVisibility(View.VISIBLE);
+            doneEditPill.setAlpha(0f);
+            doneEditPill.animate().alpha(1f).setDuration(200L).setInterpolator(IOS_EASE).start();
+        }
+        renderPages();
+    }
+
+    private void exitEditMode() {
+        editMode = false;
+        selectedForSwap = null;
+        if (doneEditPill != null) {
+            doneEditPill.animate().alpha(0f).setDuration(180L).setInterpolator(IOS_EASE)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (doneEditPill != null) doneEditPill.setVisibility(View.GONE);
+                        }
+                    }).start();
+        }
+        saveCurrentOrder();
+        renderPages();
+    }
+
+    private void handleEditTap(AppEntry tapped) {
+        if (selectedForSwap == null) {
+            selectedForSwap = tapped;
+            renderPages();
+            return;
+        }
+        if (selectedForSwap == tapped) {
+            selectedForSwap = null;
+            renderPages();
+            return;
+        }
+        int ia = allApps.indexOf(selectedForSwap);
+        int ib = allApps.indexOf(tapped);
+        if (ia >= 0 && ib >= 0) {
+            Collections.swap(allApps, ia, ib);
+            saveCurrentOrder();
+            selectedForSwap = null;
+            pickDockApps();
+            renderPages();
+            renderDock();
+        }
     }
 
     private void togglePinDock(AppEntry app) {
@@ -740,6 +851,28 @@ public class HomeLauncherActivity extends Activity {
         }
     }
 
+    private void animateToPage(int targetPage, int pageW) {
+        if (pager == null) return;
+        if (pageAnimator != null) pageAnimator.cancel();
+        int startX = pager.getScrollX();
+        int endX = targetPage * pageW;
+        if (startX == endX) return;
+        pageAnimator = ValueAnimator.ofInt(startX, endX);
+        pageAnimator.setDuration(290L);
+        pageAnimator.setInterpolator(IOS_EASE);
+        pageAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                if (pager != null) pager.scrollTo((Integer) animation.getAnimatedValue(), 0);
+            }
+        });
+        pageAnimator.start();
+        if (targetPage != currentPage) {
+            currentPage = targetPage;
+            updateDots();
+        }
+    }
+
     private void updateDots() {
         dotsRow.removeAllViews();
         if (pageCount <= 1) return;
@@ -804,11 +937,45 @@ public class HomeLauncherActivity extends Activity {
             }
         });
 
+        if (editMode && showLabel) {
+            if (selectedForSwap == app) {
+                tile.setScaleX(1.12f);
+                tile.setScaleY(1.12f);
+                GradientDrawable selRing = new GradientDrawable();
+                selRing.setColor(0x280A84FF);
+                selRing.setCornerRadius(dp(16));
+                selRing.setStroke(dp(2), 0xFF0A84FF);
+                tile.setBackground(selRing);
+            } else {
+                final float baseRot = (Math.abs(app.pkg.hashCode()) % 2 == 0) ? 1.8f : -1.8f;
+                tile.setRotation(baseRot);
+                final Runnable[] jiggle = new Runnable[1];
+                jiggle[0] = new Runnable() {
+                    boolean dir = false;
+                    @Override
+                    public void run() {
+                        if (!editMode || !tile.isAttachedToWindow()) {
+                            tile.setRotation(0f);
+                            return;
+                        }
+                        dir = !dir;
+                        tile.animate().rotation(dir ? -baseRot : baseRot).setDuration(140L)
+                                .withEndAction(jiggle[0]).start();
+                    }
+                };
+                tile.postDelayed(jiggle[0], Math.abs(app.pkg.hashCode()) % 120L);
+            }
+        }
+
         tile.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                launchApp(app);
+                if (editMode) {
+                    handleEditTap(app);
+                } else {
+                    launchAppFromView(app, v);
+                }
             }
         });
 
@@ -860,6 +1027,10 @@ public class HomeLauncherActivity extends Activity {
             @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); launchApp(app); }
         });
         addMenuDivider(sheet);
+        addMenuRow(sheet, "Изменить порядок", 0xFF0A84FF, new Runnable() {
+            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); enterEditMode(app); }
+        });
+        addMenuDivider(sheet);
         boolean inDock = dockApps.contains(app);
         addMenuRow(sheet, inDock ? "Убрать из Дока" : "Закрепить в Доке", 0xFFF2F2F7, new Runnable() {
             @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); togglePinDock(app); }
@@ -900,6 +1071,11 @@ public class HomeLauncherActivity extends Activity {
             int w = Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(64));
             dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        sheet.setAlpha(0f);
+        sheet.setScaleX(0.88f);
+        sheet.setScaleY(0.88f);
+        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(220L).setInterpolator(IOS_EASE).withLayer().start();
     }
 
     private void addMenuDivider(LinearLayout parent) {
@@ -924,6 +1100,24 @@ public class HomeLauncherActivity extends Activity {
         });
         parent.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void launchAppFromView(AppEntry app, View anchor) {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_LAUNCHER);
+            i.setClassName(app.pkg, app.cls);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            if (anchor != null && anchor.getWidth() > 0 && anchor.getHeight() > 0) {
+                ActivityOptions opts = ActivityOptions.makeScaleUpAnimation(
+                        anchor, 0, 0, anchor.getWidth(), anchor.getHeight());
+                startActivity(i, opts.toBundle());
+            } else {
+                startActivity(i);
+            }
+        } catch (Exception ignored) {
+            launchApp(app);
+        }
     }
 
     private void launchApp(AppEntry app) {
@@ -989,8 +1183,9 @@ public class HomeLauncherActivity extends Activity {
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(320L)
+                .setDuration(340L)
                 .setInterpolator(IOS_EASE)
+                .withLayer()
                 .start();
     }
 
@@ -1055,10 +1250,8 @@ public class HomeLauncherActivity extends Activity {
         if (spotlightOverlay != null && spotlightOverlay.getVisibility() == View.VISIBLE) {
             closeSpotlight();
         }
-        if (pager != null) {
-            pager.smoothScrollTo(0, 0);
-            currentPage = 0;
-            updateDots();
+        if (pager != null && pager.getWidth() > 0) {
+            animateToPage(0, pager.getWidth());
         }
         playUnlockCascade();
     }
@@ -1067,6 +1260,8 @@ public class HomeLauncherActivity extends Activity {
     public void onBackPressed() {
         if (spotlightOverlay != null && spotlightOverlay.getVisibility() == View.VISIBLE) {
             closeSpotlight();
+        } else if (editMode) {
+            exitEditMode();
         }
         // Real launchers ignore Back on the Home screen.
     }

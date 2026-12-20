@@ -592,7 +592,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         toastPill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         toastPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                 .setInterpolator(IOS_EASE)
-                .setDuration(320L).start();
+                .setDuration(320L).withLayer().start();
         handler.postDelayed(hideToastPill, 3500L);
     }
 
@@ -2006,11 +2006,11 @@ public class AodActivity extends Activity implements SensorEventListener {
             handler.removeCallbacks(tick);
             if (portraitContent != null) {
                 portraitContent.animate().cancel();
-                portraitContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).start();
+                portraitContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).withLayer().start();
             }
             if (standByContent != null) {
                 standByContent.animate().cancel();
-                standByContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).start();
+                standByContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).withLayer().start();
             }
             if (root != null) root.setBackgroundColor(Color.BLACK);
             setBrightness(0f);
@@ -2019,11 +2019,11 @@ public class AodActivity extends Activity implements SensorEventListener {
             if (root != null) root.setBackgroundColor(showWall ? Color.TRANSPARENT : Color.BLACK);
             if (portraitContent != null) {
                 portraitContent.animate().cancel();
-                portraitContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).start();
+                portraitContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).withLayer().start();
             }
             if (standByContent != null) {
                 standByContent.animate().cancel();
-                standByContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).start();
+                standByContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).withLayer().start();
             }
             setBrightness(getAodBrightness());
             updateClocksAndWidgets();
@@ -2209,7 +2209,7 @@ public class AodActivity extends Activity implements SensorEventListener {
             root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             root.animate().cancel();
             root.animate().alpha(0f).scaleX(1.045f).scaleY(1.045f).translationY(-dp(26))
-                    .setInterpolator(IOS_EASE).setDuration(160L).start();
+                    .setInterpolator(IOS_EASE).setDuration(160L).withLayer().start();
         }
         try {
             KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
