@@ -68,6 +68,14 @@ public class MainActivity extends Activity {
     private static final String[] FONT_LABELS = {"Жирный", "Средний", "Тонкий", "Классик"};
     private static final String[] COLOR_LABELS = {"Белый", "Ледяной", "Золотой", "Коралл"};
     private static final String[] DIM_LABELS = {"Очень темно", "Баланс", "Светлее"};
+    private static final int[] LOW_BAT_VALUES = {0, 10, 15, 20};
+    private static final String[] LOW_BAT_LABELS = {"Выкл", "10%", "15%", "20%"};
+    private TextView previewClock;
+    private TextView previewDate;
+    private View previewWidgets;
+    private TextView lowBatteryValue;
+    private IosSwitch blurSwitch;
+    private IosSwitch adaptiveDimSwitch;
 
     private TextView diag;
 
@@ -222,6 +230,70 @@ public class MainActivity extends Activity {
 
         // Lock Screen customizer section
         sectionHeader(column, "ЭКРАН БЛОКИРОВКИ");
+
+        // Live Mini-Preview Card
+        LinearLayout miniPreview = new LinearLayout(this);
+        miniPreview.setOrientation(LinearLayout.VERTICAL);
+        miniPreview.setGravity(Gravity.CENTER);
+        miniPreview.setBackground(rounded(0xFF0D0D10, 20));
+        miniPreview.setPadding(dp(16), dp(18), dp(16), dp(18));
+
+        previewDate = new TextView(this);
+        previewDate.setText("Воскресенье, 20 декабря");
+        previewDate.setTextColor(0xB3FFFFFF);
+        previewDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        previewDate.setGravity(Gravity.CENTER);
+        miniPreview.addView(previewDate);
+
+        previewClock = new TextView(this);
+        previewClock.setText("13:05");
+        previewClock.setTextColor(0xFFF2F2F7);
+        previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+        previewClock.setFontFeatureSettings("tnum");
+        previewClock.setIncludeFontPadding(false);
+        previewClock.setGravity(Gravity.CENTER);
+        miniPreview.addView(previewClock);
+
+        LinearLayout pw = new LinearLayout(this);
+        pw.setOrientation(LinearLayout.HORIZONTAL);
+        pw.setGravity(Gravity.CENTER);
+        String[] chips = {"07:30", "84%", "ДЕК 20"};
+        for (int i = 0; i < chips.length; i++) {
+            TextView ch = new TextView(this);
+            ch.setText(chips[i]);
+            ch.setTextColor(0xCCFFFFFF);
+            ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            ch.setBackground(rounded(0x22FFFFFF, 12));
+            ch.setPadding(dp(8), dp(3), dp(8), dp(3));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) clp.leftMargin = dp(6);
+            pw.addView(ch, clp);
+        }
+        previewWidgets = pw;
+        LinearLayout.LayoutParams pwLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pwLp.topMargin = dp(8);
+        miniPreview.addView(pw, pwLp);
+
+        LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mpLp.bottomMargin = dp(8);
+        column.addView(miniPreview, mpLp);
+
+        // Focus / Profile quick preset strip
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.addView(makePresetChip("Обычный", 0), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Space sp1 = new Space(this); presetRow.addView(sp1, new LinearLayout.LayoutParams(dp(6), 1));
+        presetRow.addView(makePresetChip("Работа", 1), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Space sp2 = new Space(this); presetRow.addView(sp2, new LinearLayout.LayoutParams(dp(6), 1));
+        presetRow.addView(makePresetChip("Сон", 2), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prLp.bottomMargin = dp(10);
+        column.addView(presetRow, prLp);
+
         LinearLayout lockCard = createCard(column);
 
         clockFontValue = addValueRow(lockCard, "Шрифт часов", FONT_LABELS[0],
@@ -301,6 +373,24 @@ public class MainActivity extends Activity {
                                 !AodService.isNightModeEnabled(MainActivity.this));
                     }
                 });
+        addDivider(displayCard);
+        blurSwitch = addSwitchRow(displayCard, "Размытие обоев (Blur)",
+                "Эффект матового стекла на Android 12+", 0xFF0A84FF,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setBlurEnabled(MainActivity.this,
+                                !AodService.isBlurEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        adaptiveDimSwitch = addSwitchRow(displayCard, "Адаптивная яркость AOD",
+                "Автоматически тусклее в темноте", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setAdaptiveDimEnabled(MainActivity.this,
+                                !AodService.isAdaptiveDimEnabled(MainActivity.this));
+                    }
+                });
 
         // Sensors & Battery section
         sectionHeader(column, "ДАТЧИКИ И ЗАЩИТА");
@@ -336,6 +426,11 @@ public class MainActivity extends Activity {
                         AodService.setBurnInProtectionEnabled(MainActivity.this,
                                 !AodService.isBurnInProtectionEnabled(MainActivity.this));
                     }
+                });
+        addDivider(sensorCard);
+        lowBatteryValue = addValueRow(sensorCard, "Отключать при заряде", "15%",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseLowBattery(); }
                 });
 
         // Sleep schedule section
@@ -599,6 +694,61 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private TextView makePresetChip(String label, final int preset) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(0xE6FFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(rounded(0xFF1C1C1E, 14));
+        tv.setPadding(dp(10), dp(9), dp(10), dp(9));
+        attachPressFeedback(tv);
+        tv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (preset == 0) { // Обычный
+                    AodService.setClockFont(MainActivity.this, 0);
+                    AodService.setClockColor(MainActivity.this, 0);
+                    AodService.setDimLevel(MainActivity.this, 1);
+                    AodService.setShowWidgets(MainActivity.this, true);
+                } else if (preset == 1) { // Работа
+                    AodService.setClockFont(MainActivity.this, 1);
+                    AodService.setClockColor(MainActivity.this, 1);
+                    AodService.setDimLevel(MainActivity.this, 2);
+                    AodService.setShowWidgets(MainActivity.this, true);
+                } else { // Сон
+                    AodService.setClockFont(MainActivity.this, 2);
+                    AodService.setClockColor(MainActivity.this, 3);
+                    AodService.setDimLevel(MainActivity.this, 0);
+                    AodService.setShowWidgets(MainActivity.this, false);
+                }
+                refresh();
+            }
+        });
+        return tv;
+    }
+
+    private void chooseLowBattery() {
+        int curVal = AodService.getLowBatteryThreshold(this);
+        int curIdx = 2;
+        for (int i = 0; i < LOW_BAT_VALUES.length; i++) {
+            if (LOW_BAT_VALUES[i] == curVal) { curIdx = i; break; }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Отключать при низком заряде")
+                .setSingleChoiceItems(LOW_BAT_LABELS, curIdx, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        AodService.setLowBatteryThreshold(MainActivity.this, LOW_BAT_VALUES[which]);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void chooseSleepStart() {
         final int start = AodService.getSleepStartMinute(this);
         new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
@@ -768,6 +918,35 @@ public class MainActivity extends Activity {
         }
         if (showWidgetsSwitch != null) {
             showWidgetsSwitch.setChecked(AodService.isShowWidgets(this), true);
+        }
+
+        // Update Live Mini-Preview
+        if (previewClock != null) {
+            int f = Math.max(0, Math.min(3, AodService.getClockFont(this)));
+            Typeface tf = f == 1 ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    : f == 2 ? Typeface.create("sans-serif-light", Typeface.NORMAL)
+                    : f == 3 ? Typeface.create("serif", Typeface.BOLD)
+                    : Typeface.create("sans-serif", Typeface.BOLD);
+            int c = Math.max(0, Math.min(3, AodService.getClockColor(this)));
+            int col = c == 1 ? 0xFFAAD8FF : c == 2 ? 0xFFFFD678 : c == 3 ? 0xFFFF7B72 : 0xFFF2F2F7;
+            int d = Math.max(0, Math.min(2, AodService.getDimLevel(this)));
+            previewClock.setTypeface(tf);
+            previewClock.setTextColor(col);
+            previewClock.setAlpha(d == 0 ? 0.58f : d == 2 ? 1.0f : 0.80f);
+            if (previewDate != null) previewDate.setTextColor((col & 0x00FFFFFF) | 0xB3000000);
+        }
+        if (previewWidgets != null) {
+            previewWidgets.setVisibility(AodService.isShowWidgets(this) ? View.VISIBLE : View.GONE);
+        }
+        if (blurSwitch != null) blurSwitch.setChecked(AodService.isBlurEnabled(this), true);
+        if (adaptiveDimSwitch != null) adaptiveDimSwitch.setChecked(AodService.isAdaptiveDimEnabled(this), true);
+        if (lowBatteryValue != null) {
+            int lb = AodService.getLowBatteryThreshold(this);
+            String label = "15%";
+            for (int i = 0; i < LOW_BAT_VALUES.length; i++) {
+                if (LOW_BAT_VALUES[i] == lb) { label = LOW_BAT_LABELS[i]; break; }
+            }
+            lowBatteryValue.setText(label);
         }
 
         // Switches

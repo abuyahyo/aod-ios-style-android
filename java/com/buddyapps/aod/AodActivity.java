@@ -84,6 +84,24 @@ public class AodActivity extends Activity implements SensorEventListener {
     private LinearLayout portraitContent;
     private LinearLayout portraitWidgetsRow;
     private LinearLayout portraitShortcutsRow;
+    private LinearLayout standByDotsRow;
+    private View[] standByDots = new View[3];
+    private LinearLayout chargingPill;
+    private TextView chargingPillText;
+    private boolean notifStackExpanded = false;
+    private final Runnable hideChargingPill = new Runnable() {
+        @Override public void run() {
+            if (chargingPill != null) {
+                chargingPill.animate().alpha(0f).scaleX(0.75f).scaleY(0.75f)
+                        .translationY(-dp(18)).setDuration(360L)
+                        .withEndAction(new Runnable() {
+                            @Override public void run() {
+                                if (chargingPill != null) chargingPill.setVisibility(View.GONE);
+                            }
+                        }).start();
+            }
+        }
+    };
     private View wallpaperScrim;
     private TextView portraitClock;
     private TextView portraitDate;
@@ -196,7 +214,9 @@ public class AodActivity extends Activity implements SensorEventListener {
                 evaluateMode();
             } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
                 isCharging = true;
+                boolean wasCharging = batteryIsCharging;
                 batteryIsCharging = true;
+                if (!wasCharging) showChargingDynamicPill();
                 evaluateMode();
             } else if (Intent.ACTION_POWER_DISCONNECTED.equals(action)) {
                 isCharging = false;
@@ -461,6 +481,45 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
     }
 
+    private void updateStandByDots() {
+        for (int i = 0; i < 3; i++) {
+            if (standByDots[i] == null) continue;
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            int active = isNightMode && AodService.isNightModeEnabled(this) ? 0xFFFF3B30 : 0xE6FFFFFF;
+            int inactive = isNightMode && AodService.isNightModeEnabled(this) ? 0x4DFF3B30 : 0x44FFFFFF;
+            dg.setColor(i == standByClockStyle ? active : inactive);
+            standByDots[i].setBackground(dg);
+            standByDots[i].animate().scaleX(i == standByClockStyle ? 1.25f : 1f)
+                    .scaleY(i == standByClockStyle ? 1.25f : 1f).setDuration(180).start();
+        }
+    }
+
+    private void showChargingDynamicPill() {
+        if (chargingPill == null || chargingPillText == null) return;
+        handler.removeCallbacks(hideChargingPill);
+        chargingPillText.setText("⚡ Зарядка · " + batteryPct + "%");
+        chargingPill.setVisibility(View.VISIBLE);
+        chargingPill.setAlpha(0f);
+        chargingPill.setScaleX(0.75f);
+        chargingPill.setScaleY(0.75f);
+        chargingPill.setTranslationY(-dp(18));
+        chargingPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setInterpolator(new DecelerateInterpolator(2f))
+                .setDuration(380L).start();
+        handler.postDelayed(hideChargingPill, 3200L);
+    }
+
+    private void applyWallpaperBlur() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                boolean blurOn = !isStandBy && AodService.isShowWallpaper(this) && AodService.isBlurEnabled(this);
+                getWindow().setBackgroundBlurRadius(blurOn ? dp(22) : 0);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void applyLockScreenCustomization() {
         int fontIdx = AodService.getClockFont(this);
         Typeface clockTf;
@@ -492,6 +551,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (portraitWidgetsRow != null) {
             portraitWidgetsRow.setVisibility(AodService.isShowWidgets(this) ? View.VISIBLE : View.GONE);
         }
+        applyWallpaperBlur();
     }
 
     private void buildUi() {
@@ -530,13 +590,50 @@ public class AodActivity extends Activity implements SensorEventListener {
 
                     @Override
                     public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                        if (e1 != null && Math.abs(e1.getY() - e2.getY()) > dp(60)) {
+                        if (e1 == null || e2 == null) return false;
+                        float dx = e2.getX() - e1.getX();
+                        float dy = e2.getY() - e1.getY();
+                        if (isStandBy && Math.abs(dx) > dp(55) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                            int dir = dx < 0 ? 1 : 2; // swipe left -> next, swipe right -> prev
+                            standByClockStyle = (standByClockStyle + dir) % 3;
+                            AodService.setStandByStyle(AodActivity.this, standByClockStyle);
+                            applyStandByClockStyle();
+                            updateClocksAndWidgets();
+                            handler.removeCallbacks(tick);
+                            handler.postDelayed(tick, nextTickDelay());
+                            brighten();
+                            return true;
+                        }
+                        if (Math.abs(dy) > dp(60)) {
                             dismiss();
                             return true;
                         }
                         return false;
                     }
                 });
+
+        // Dynamic Island / Halo charging pill
+        chargingPill = new LinearLayout(this);
+        chargingPill.setOrientation(LinearLayout.HORIZONTAL);
+        chargingPill.setGravity(Gravity.CENTER);
+        chargingPill.setPadding(dp(18), dp(9), dp(18), dp(9));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(0xE60B0B0D);
+        pillBg.setCornerRadius(dp(24));
+        pillBg.setStroke(dp(1.5f), 0xFF30D158);
+        chargingPill.setBackground(pillBg);
+        chargingPill.setVisibility(View.GONE);
+        chargingPillText = new TextView(this);
+        chargingPillText.setTextColor(0xFF30D158);
+        chargingPillText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        chargingPillText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        chargingPillText.setFontFeatureSettings("tnum");
+        chargingPill.addView(chargingPillText);
+        FrameLayout.LayoutParams cpLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cpLp.topMargin = dp(24);
+        root.addView(chargingPill, cpLp);
 
         root.setOnTouchListener(new View.OnTouchListener() {
             @Override
@@ -852,6 +949,25 @@ public class AodActivity extends Activity implements SensorEventListener {
         wideClockBox.addView(standByClockWideSec, wideSecLp);
         clockWidgetBox.addView(wideClockBox);
 
+        standByDotsRow = new LinearLayout(this);
+        standByDotsRow.setOrientation(LinearLayout.HORIZONTAL);
+        standByDotsRow.setGravity(Gravity.CENTER);
+        for (int i = 0; i < 3; i++) {
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(i == standByClockStyle ? 0xE6FFFFFF : 0x44FFFFFF);
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(6), dp(6));
+            if (i > 0) dlp.leftMargin = dp(7);
+            standByDotsRow.addView(dot, dlp);
+            standByDots[i] = dot;
+        }
+        LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drLp.topMargin = dp(18);
+        clockWidgetBox.addView(standByDotsRow, drLp);
+
         clockWidgetBox.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1003,6 +1119,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (stackedClockBox != null) stackedClockBox.setVisibility(standByClockStyle == 0 ? View.VISIBLE : View.GONE);
         if (analogClock != null) analogClock.setVisibility(standByClockStyle == 1 ? View.VISIBLE : View.GONE);
         if (wideClockBox != null) wideClockBox.setVisibility(standByClockStyle == 2 ? View.VISIBLE : View.GONE);
+        updateStandByDots();
     }
 
     private void applyNightColors(boolean night) {
@@ -1155,21 +1272,52 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
 
         notifBox.setVisibility(View.VISIBLE);
-        int shown = Math.min(3, list.size());
-        for (int i = 0; i < shown; i++) {
-            notifBox.addView(notificationCard(list.get(i)), notificationCardLp());
+        int maxShown = notifStackExpanded ? Math.min(4, list.size()) : 1;
+        for (int i = 0; i < maxShown; i++) {
+            View card = notificationCard(list.get(i));
+            notifBox.addView(card, notificationCardLp());
         }
-        int remaining = total - shown;
-        if (remaining > 0) {
+        if (!notifStackExpanded && list.size() > 1) {
+            View stackRim = new View(this);
+            stackRim.setBackground(glassBackground(0x14FFFFFF, 14, true));
+            LinearLayout.LayoutParams rimLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+            rimLp.leftMargin = dp(16);
+            rimLp.rightMargin = dp(16);
+            rimLp.topMargin = -dp(2);
+            notifBox.addView(stackRim, rimLp);
+
             TextView more = new TextView(this);
-            more.setText("ещё " + remaining);
-            more.setTextColor(0x99FFFFFF);
-            more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            more.setText("+" + (total - 1) + " уведомлений · нажмите, чтобы раскрыть");
+            more.setTextColor(0xA6FFFFFF);
+            more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             more.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            moreLp.topMargin = dp(6);
-            notifBox.addView(more, moreLp);
+            more.setPadding(0, dp(5), 0, dp(2));
+            more.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    notifStackExpanded = true;
+                    renderNotifications();
+                    brighten();
+                }
+            });
+            notifBox.addView(more, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else if (notifStackExpanded && list.size() > 1) {
+            TextView collapse = new TextView(this);
+            collapse.setText("Свернуть");
+            collapse.setTextColor(0xA6FFFFFF);
+            collapse.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            collapse.setGravity(Gravity.CENTER);
+            collapse.setPadding(0, dp(5), 0, dp(2));
+            collapse.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    notifStackExpanded = false;
+                    renderNotifications();
+                    brighten();
+                }
+            });
+            notifBox.addView(collapse, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 
@@ -1429,10 +1577,16 @@ public class AodActivity extends Activity implements SensorEventListener {
             float lux = event.values[0];
             if (!isNightMode && lux < NIGHT_ENTER_LUX) {
                 isNightMode = true;
-                if (isStandBy) applyNightColors(true);
+                if (isStandBy) { applyNightColors(true); updateStandByDots(); }
+                else if (!brightened && AodService.isAdaptiveDimEnabled(this)) {
+                    animateBrightness(0.025f, 800L);
+                }
             } else if (isNightMode && lux > NIGHT_EXIT_LUX) {
                 isNightMode = false;
-                if (isStandBy) applyNightColors(false);
+                if (isStandBy) { applyNightColors(false); updateStandByDots(); }
+                else if (!brightened && AodService.isAdaptiveDimEnabled(this)) {
+                    animateBrightness(getAodBrightness(), 800L);
+                }
             }
         }
     }

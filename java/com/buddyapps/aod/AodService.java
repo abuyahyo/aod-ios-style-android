@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -70,6 +71,28 @@ public class AodService extends Service {
     static void setShowWidgets(Context context, boolean v) { prefs(context).edit().putBoolean("show_widgets", v).apply(); }
     static int getDimLevel(Context context) { return prefs(context).getInt("aod_dim_level", 1); }
     static void setDimLevel(Context context, int v) { prefs(context).edit().putInt("aod_dim_level", v).apply(); }
+    static int getLowBatteryThreshold(Context context) { return prefs(context).getInt("low_battery_cutoff", 15); }
+    static void setLowBatteryThreshold(Context context, int pct) { prefs(context).edit().putInt("low_battery_cutoff", pct).apply(); }
+    static boolean isBlurEnabled(Context context) { return prefs(context).getBoolean("wallpaper_blur", true); }
+    static void setBlurEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("wallpaper_blur", v).apply(); }
+    static boolean isAdaptiveDimEnabled(Context context) { return prefs(context).getBoolean("adaptive_dim", true); }
+    static void setAdaptiveDimEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("adaptive_dim", v).apply(); }
+
+    static boolean isBatteryTooLow(Context context) {
+        int cutoff = getLowBatteryThreshold(context);
+        if (cutoff <= 0) return false;
+        try {
+            Intent bs = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bs == null) return false;
+            int status = bs.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            boolean charging = (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL);
+            if (charging) return false;
+            int level = bs.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = bs.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            if (level < 0 || scale <= 0) return false;
+            return ((level * 100) / scale) <= cutoff;
+        } catch (Exception ignored) { return false; }
+    }
     static String getLastError(Context context) { return prefs(context).getString("last_error", ""); }
     private void setLastError(String message) {
         prefs(this).edit().putString("last_error", message == null ? "" : message).apply();
@@ -151,6 +174,7 @@ public class AodService extends Service {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null && pm.isPowerSaveMode()) return;
         if (isSleepTime(this)) return;
+        if (isBatteryTooLow(this)) return;
         if (AodActivity.showing) return;
         if (System.currentTimeMillis() - AodActivity.lastDismiss < 2500) return;
         cancelPendingLaunch();
