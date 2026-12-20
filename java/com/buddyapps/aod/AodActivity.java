@@ -2061,7 +2061,8 @@ public class AodActivity extends Activity implements SensorEventListener {
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
         filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-        registerReceiver(receiver, filter);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(receiver, filter);
 
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
@@ -2112,6 +2113,10 @@ public class AodActivity extends Activity implements SensorEventListener {
         pickupWakePending = false;
         pickupMotionSamples = 0;
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(dimAgain);
+        handler.removeCallbacks(hideChargingPill);
+        handler.removeCallbacks(hideToastPill);
+        unlocking = false;
         NotifService.onChange = null;
         if (orientationListener != null) orientationListener.disable();
         if (sensorManager != null) sensorManager.unregisterListener(this);

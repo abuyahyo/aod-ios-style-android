@@ -14,6 +14,9 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Shader;
+import android.graphics.RenderEffect;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -70,6 +73,8 @@ import java.util.Locale;
 public class HomeLauncherActivity extends Activity {
 
     private static final PathInterpolator IOS_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    private static final String PREFS = "ios_launcher_prefs";
+    private static final String KEY_DOCK = "pinned_dock_pkgs";
     private static final int COLS = 4;
     private static final int FIRST_PAGE_ITEMS = 12; // 3 rows of 4 below widgets
     private static final int OTHER_PAGE_ITEMS = 20; // 5 rows of 4
@@ -190,14 +195,29 @@ public class HomeLauncherActivity extends Activity {
         pager.addView(pagesContainer, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Smooth page snap on touch release
+        // Smooth page snap + swipe-down to open Spotlight
         pager.setOnTouchListener(new View.OnTouchListener() {
             float downX = 0f;
+            float downY = 0f;
+            boolean dragging = false;
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
                 int act = ev.getActionMasked();
                 if (act == MotionEvent.ACTION_DOWN) {
                     downX = ev.getX();
+                    downY = ev.getY();
+                    dragging = false;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (Math.abs(dx) > dp(12)) dragging = true;
+                    if (!dragging && dy > dp(68) && Math.abs(dy) > Math.abs(dx) * 1.6f) {
+                        if (spotlightOverlay != null && spotlightOverlay.getVisibility() != View.VISIBLE) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            openSpotlight();
+                            return true;
+                        }
+                    }
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                     final int pageW = Math.max(1, pager.getWidth());
                     final int sx = pager.getScrollX();
@@ -218,7 +238,7 @@ public class HomeLauncherActivity extends Activity {
                             }
                         }
                     });
-                    return true;
+                    return dragging;
                 }
                 return false;
             }
@@ -463,6 +483,11 @@ public class HomeLauncherActivity extends Activity {
     }
 
     private void openSpotlight() {
+        if (Build.VERSION.SDK_INT >= 31 && homeLayer != null) {
+            try {
+                homeLayer.setRenderEffect(RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP));
+            } catch (Exception ignored) {}
+        }
         spotlightOverlay.setVisibility(View.VISIBLE);
         spotlightOverlay.setAlpha(0f);
         spotlightOverlay.animate().alpha(1f).setDuration(200L).setInterpolator(IOS_EASE).start();
@@ -488,6 +513,9 @@ public class HomeLauncherActivity extends Activity {
                     @Override
                     public void run() {
                         spotlightOverlay.setVisibility(View.GONE);
+                        if (Build.VERSION.SDK_INT >= 31 && homeLayer != null) {
+                            try { homeLayer.setRenderEffect(null); } catch (Exception ignored) {}
+                        }
                     }
                 }).start();
     }
@@ -573,16 +601,63 @@ public class HomeLauncherActivity extends Activity {
         renderDock();
     }
 
+    private List<String> getSavedDockPkgs() {
+        List<String> out = new ArrayList<String>();
+        String raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_DOCK, "");
+        if (!TextUtils.isEmpty(raw)) {
+            for (String p : raw.split(",")) {
+                if (!TextUtils.isEmpty(p)) out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private void saveDockPkgs(List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pkgs.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(pkgs.get(i));
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_DOCK, sb.toString()).apply();
+    }
+
+    private void togglePinDock(AppEntry app) {
+        List<String> saved = getSavedDockPkgs();
+        if (saved.isEmpty()) {
+            for (AppEntry d : dockApps) saved.add(d.pkg);
+        }
+        if (saved.contains(app.pkg)) {
+            saved.remove(app.pkg);
+        } else {
+            if (saved.size() >= 4) saved.remove(saved.size() - 1);
+            saved.add(app.pkg);
+        }
+        saveDockPkgs(saved);
+        pickDockApps();
+        renderPages();
+        renderDock();
+    }
+
     private void pickDockApps() {
         dockApps.clear();
         gridApps.clear();
+        List<String> saved = getSavedDockPkgs();
+        List<AppEntry> picked = new ArrayList<AppEntry>();
+        for (String sp : saved) {
+            if (picked.size() >= 4) break;
+            for (AppEntry e : allApps) {
+                if (e.pkg.equals(sp) && !picked.contains(e)) {
+                    picked.add(e);
+                    break;
+                }
+            }
+        }
         String[] preferred = new String[] {
                 "dialer", "phone", "contacts",
                 "mms", "messaging", "whatsapp", "telegram",
                 "chrome", "browser", "firefox",
                 "camera"
         };
-        List<AppEntry> picked = new ArrayList<AppEntry>();
         for (String kw : preferred) {
             if (picked.size() >= 4) break;
             for (AppEntry e : allApps) {
@@ -691,7 +766,7 @@ public class HomeLauncherActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(app.icon);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        clipSquircle(iv, Math.round(iconSize * 0.24f));
+        clipSquircle(iv, Math.round(iconSize * 0.22f));
         tile.addView(iv, new LinearLayout.LayoutParams(iconSize, iconSize));
 
         if (showLabel) {
@@ -746,9 +821,11 @@ public class HomeLauncherActivity extends Activity {
     }
 
     private void showAppMenu(final AppEntry app) {
+        boolean inDock = dockApps.contains(app);
+        String dockLabel = inDock ? "Убрать из Дока" : "Закрепить в Доке";
         String[] options = app.isSystem
-                ? new String[] { "Открыть", "О приложении" }
-                : new String[] { "Открыть", "О приложении", "Удалить" };
+                ? new String[] { "Открыть", dockLabel, "О приложении" }
+                : new String[] { "Открыть", dockLabel, "О приложении", "Удалить" };
         new AlertDialog.Builder(this)
                 .setTitle(app.label)
                 .setItems(options, new DialogInterface.OnClickListener() {
@@ -757,12 +834,14 @@ public class HomeLauncherActivity extends Activity {
                         if (which == 0) {
                             launchApp(app);
                         } else if (which == 1) {
+                            togglePinDock(app);
+                        } else if (which == 2) {
                             try {
                                 Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                                 i.setData(Uri.parse("package:" + app.pkg));
                                 startActivity(i);
                             } catch (Exception ignored) {}
-                        } else if (which == 2) {
+                        } else if (which == 3) {
                             try {
                                 Intent i = new Intent(Intent.ACTION_DELETE);
                                 i.setData(Uri.parse("package:" + app.pkg));
@@ -870,14 +949,16 @@ public class HomeLauncherActivity extends Activity {
         super.onResume();
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_BATTERY_CHANGED);
-        registerReceiver(pkgReceiver, f);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(pkgReceiver, f);
 
         IntentFilter pf = new IntentFilter();
         pf.addAction(Intent.ACTION_PACKAGE_ADDED);
         pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
         pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
         pf.addDataScheme("package");
-        registerReceiver(pkgReceiver, pf);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgReceiver, pf, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(pkgReceiver, pf);
 
         updateWidgets();
 
