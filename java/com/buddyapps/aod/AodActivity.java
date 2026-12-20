@@ -37,6 +37,10 @@ import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.GestureDetector;
+import android.app.WallpaperColors;
+import android.app.WallpaperManager;
+import android.view.DisplayCutout;
+import android.view.WindowInsets;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -421,9 +425,30 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void addWallpaper(FrameLayout parent) {
         wallpaperScrim = new View(this);
+        int topCol = 0x96000000;
+        int midCol = 0xB4000000;
+        int botCol = 0xDA000000;
+        if (AodService.isAutoAdaptEnabled(this) && Build.VERSION.SDK_INT >= 27) {
+            try {
+                WallpaperManager wm = WallpaperManager.getInstance(this);
+                WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_LOCK);
+                if (wc == null) wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                if (wc != null && wc.getPrimaryColor() != null) {
+                    int rgb = wc.getPrimaryColor().toArgb() & 0x00FFFFFF;
+                    int r = ((rgb >> 16) & 0xFF) / 5;
+                    int g = ((rgb >> 8) & 0xFF) / 5;
+                    int b = (rgb & 0xFF) / 5;
+                    int tint = (r << 16) | (g << 8) | b;
+                    topCol = 0x98000000 | tint;
+                    midCol = 0xB6000000 | tint;
+                    botCol = 0xDC000000;
+                }
+            } catch (Exception ignored) {
+            }
+        }
         GradientDrawable scrimDrawable = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x96000000, 0xB4000000, 0xDA000000});
+                new int[]{topCol, midCol, botCol});
         wallpaperScrim.setBackground(scrimDrawable);
         wallpaperScrim.setAlpha(1f);
         parent.addView(wallpaperScrim, new FrameLayout.LayoutParams(
@@ -664,6 +689,32 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitContent.setOrientation(LinearLayout.VERTICAL);
         portraitContent.setGravity(Gravity.CENTER_HORIZONTAL);
         portraitContent.setPadding(dp(22), dp(52), dp(22), dp(14));
+        portraitContent.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                if (AodService.isAutoAdaptEnabled(AodActivity.this)) {
+                    int topInset = insets.getSystemWindowInsetTop();
+                    int botInset = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) {
+                            topInset = Math.max(topInset, cutout.getSafeInsetTop());
+                        }
+                    }
+                    int topPad = Math.max(dp(44), topInset + dp(14));
+                    float ratio = AodService.getDetectedClockTopRatio(AodActivity.this);
+                    if (ratio >= 0.04f && ratio <= 0.45f) {
+                        int screenH = getResources().getDisplayMetrics().heightPixels;
+                        // Subtract ~42dp for lock icon + date above portraitClock
+                        int calibratedTop = (int) (screenH * ratio) - dp(42);
+                        topPad = Math.max(topInset + dp(10), calibratedTop);
+                    }
+                    int botPad = Math.max(dp(14), botInset + dp(8));
+                    v.setPadding(dp(22), topPad, dp(22), botPad);
+                }
+                return insets;
+            }
+        });
 
         // Top lock icon (compact, closer to top cutout area)
         LockIcon lock = new LockIcon(this);

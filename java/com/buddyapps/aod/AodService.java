@@ -77,6 +77,10 @@ public class AodService extends Service {
     static void setBlurEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("wallpaper_blur", v).apply(); }
     static boolean isAdaptiveDimEnabled(Context context) { return prefs(context).getBoolean("adaptive_dim", true); }
     static void setAdaptiveDimEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("adaptive_dim", v).apply(); }
+    static boolean isAutoAdaptEnabled(Context context) { return prefs(context).getBoolean("auto_adapt_system", true); }
+    static void setAutoAdaptEnabled(Context context, boolean v) { prefs(context).edit().putBoolean("auto_adapt_system", v).apply(); }
+    static float getDetectedClockTopRatio(Context context) { return prefs(context).getFloat("detected_clock_top_ratio", -1f); }
+    static void setDetectedClockTopRatio(Context context, float r) { prefs(context).edit().putFloat("detected_clock_top_ratio", r).apply(); }
 
     static boolean isBatteryTooLow(Context context) {
         int cutoff = getLowBatteryThreshold(context);

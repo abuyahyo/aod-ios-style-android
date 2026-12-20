@@ -4,6 +4,8 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -30,6 +32,7 @@ import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
 import android.widget.TimePicker;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -77,8 +80,13 @@ public class MainActivity extends Activity {
     private TextView lowBatteryValue;
     private IosSwitch blurSwitch;
     private IosSwitch adaptiveDimSwitch;
+    private IosSwitch autoAdaptSwitch;
 
     private TextView diag;
+    private TextView a11yValue;
+    private TextView securePermValue;
+    private TextView calibrationValue;
+    private TextView sysAodValue;
     private boolean diagExpanded = false;
 
     @Override
@@ -393,6 +401,15 @@ public class MainActivity extends Activity {
                                 !AodService.isAdaptiveDimEnabled(MainActivity.this));
                     }
                 });
+        addDivider(displayCard);
+        autoAdaptSwitch = addSwitchRow(displayCard, "Авто-адаптация под систему",
+                "Учёт выреза экрана и цветов обоев", 0xFF0A84FF,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setAutoAdaptEnabled(MainActivity.this,
+                                !AodService.isAutoAdaptEnabled(MainActivity.this));
+                    }
+                });
 
         // Sensors & Battery section
         sectionHeader(column, "ДАТЧИКИ И ЗАЩИТА");
@@ -450,6 +467,34 @@ public class MainActivity extends Activity {
         sleepTimeValue = addValueRow(sleepCard, "Время сна", "22:00–07:00",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { chooseSleepStart(); }
+                });
+
+        // Elevated System Integration (Accessibility + ADB/Shizuku)
+        sectionHeader(column, "СИСТЕМНАЯ ИНТЕГРАЦИЯ");
+        LinearLayout sysIntCard = createCard(column);
+
+        a11yValue = addValueRow(sysIntCard, "Accessibility Service", "Выкл",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openAccessibilitySettings(); }
+                });
+        addDivider(sysIntCard);
+        securePermValue = addValueRow(sysIntCard, "ADB / Shizuku", "Нет",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showSecurePermDialog(); }
+                });
+        addDivider(sysIntCard);
+        sysAodValue = addValueRow(sysIntCard, "Системный AOD", "—",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { toggleSystemAod(); }
+                });
+        addDivider(sysIntCard);
+        calibrationValue = addValueRow(sysIntCard, "Калибровка часов", "Авто",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        AodService.setDetectedClockTopRatio(MainActivity.this, -1f);
+                        refresh();
+                    }
                 });
 
         // Clean collapsible diagnostics card (stock Settings feel)
@@ -863,6 +908,58 @@ public class MainActivity extends Activity {
         openNotificationListenerList();
     }
 
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
+        }
+    }
+
+    private void showSecurePermDialog() {
+        boolean granted = SystemBridge.hasWriteSecureSettings(this);
+        String msg = granted
+                ? "Разрешение WRITE_SECURE_SETTINGS уже выдано. Приложение может автоматически отключать системный AOD."
+                : "Выдайте разрешение один раз через Shizuku или ADB (root не нужен):\n\n"
+                        + SystemBridge.GRANT_CMD
+                        + "\n\nВ терминале Shizuku / Termux-ADB:\n"
+                        + SystemBridge.SHIZUKU_CMD;
+        new AlertDialog.Builder(this)
+                .setTitle("ADB / Shizuku (WRITE_SECURE_SETTINGS)")
+                .setMessage(msg)
+                .setPositiveButton("Копировать ADB", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("adb", SystemBridge.GRANT_CMD));
+                            Toast.makeText(MainActivity.this, "Команда скопирована", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNeutralButton("Копировать Shizuku", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("shizuku", SystemBridge.SHIZUKU_CMD));
+                            Toast.makeText(MainActivity.this, "Команда скопирована", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void toggleSystemAod() {
+        if (!SystemBridge.hasWriteSecureSettings(this)) {
+            showSecurePermDialog();
+            return;
+        }
+        int cur = SystemBridge.getSystemAodState(this);
+        boolean next = (cur == 0);
+        SystemBridge.setSystemAodEnabled(this, next);
+        refresh();
+    }
+
     private void openDreamSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS));
@@ -956,6 +1053,7 @@ public class MainActivity extends Activity {
         }
         if (blurSwitch != null) blurSwitch.setChecked(AodService.isBlurEnabled(this), true);
         if (adaptiveDimSwitch != null) adaptiveDimSwitch.setChecked(AodService.isAdaptiveDimEnabled(this), true);
+        if (autoAdaptSwitch != null) autoAdaptSwitch.setChecked(AodService.isAutoAdaptEnabled(this), true);
         if (lowBatteryValue != null) {
             int lb = AodService.getLowBatteryThreshold(this);
             String label = "15%";
@@ -986,6 +1084,31 @@ public class MainActivity extends Activity {
         if (dv != null) {
             TextView tv = dv.findViewWithTag("diag_val");
             if (tv != null) tv.setText(diagExpanded ? "Открыта" : "Скрыта");
+        }
+        if (a11yValue != null) {
+            boolean a11yOn = AodAccessibilityService.isConnected()
+                    || AodAccessibilityService.isEnabledInSettings(this);
+            a11yValue.setText(a11yOn ? "Активна" : "Выкл");
+            a11yValue.setTextColor(a11yOn ? 0xFF30D158 : 0xFF8E8E93);
+        }
+        if (securePermValue != null) {
+            boolean secOk = SystemBridge.hasWriteSecureSettings(this);
+            securePermValue.setText(secOk ? "Выдано" : "Выдать");
+            securePermValue.setTextColor(secOk ? 0xFF30D158 : 0xFF0A84FF);
+        }
+        if (sysAodValue != null) {
+            if (!SystemBridge.hasWriteSecureSettings(this)) {
+                sysAodValue.setText("Нужен ADB");
+                sysAodValue.setTextColor(0xFF8E8E93);
+            } else {
+                int st = SystemBridge.getSystemAodState(this);
+                sysAodValue.setText(st == 0 ? "Выключен" : st == 1 ? "Включён" : "—");
+                sysAodValue.setTextColor(st == 0 ? 0xFF30D158 : 0xFFFF9F0A);
+            }
+        }
+        if (calibrationValue != null) {
+            float ratio = AodService.getDetectedClockTopRatio(this);
+            calibrationValue.setText(ratio >= 0.04f ? Math.round(ratio * 100) + "% · сброс" : "Авто");
         }
         if (diag != null) {
             String t = Diag.tail(this, 6);
