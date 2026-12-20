@@ -430,9 +430,17 @@ public class AodActivity extends Activity implements SensorEventListener {
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
+    private float lastPreferredHz = -1f;
+
     private void setBrightness(float value) {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = value;
+        // Adaptive OLED refresh rate: cap deep static AOD to 30Hz, keep full 120Hz when awake/animating
+        float targetHz = (brightened || unlocking || value >= 0.25f) ? 0f : 30f;
+        if (targetHz != lastPreferredHz) {
+            lastPreferredHz = targetHz;
+            lp.preferredRefreshRate = targetHz;
+        }
         getWindow().setAttributes(lp);
     }
 
@@ -592,6 +600,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         toastPill.setAlpha(0f);
         toastPill.setScaleX(0.84f);
         toastPill.setScaleY(0.84f);
+        toastPill.setTranslationX(0f);
         toastPill.setTranslationY(-dp(18));
         toastPill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         toastPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
@@ -806,12 +815,47 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         toastPill.addView(toastTextCol, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        toastPill.setOnClickListener(new View.OnClickListener() {
+        toastPill.setOnTouchListener(new View.OnTouchListener() {
+            float downX = 0f;
+            float downY = 0f;
+            boolean swiped = false;
             @Override
-            public void onClick(View v) {
-                handler.removeCallbacks(hideToastPill);
-                hideToastPill.run();
-                brighten();
+            public boolean onTouch(View v, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    swiped = false;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (dy < -dp(14) || Math.abs(dx) > dp(28)) {
+                        swiped = true;
+                        handler.removeCallbacks(hideToastPill);
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        v.animate().alpha(0f)
+                                .translationY(dy < -dp(14) ? -dp(36) : 0f)
+                                .translationX(Math.abs(dx) > dp(28) ? (dx > 0 ? dp(140) : -dp(140)) : 0f)
+                                .setDuration(180L).setInterpolator(IOS_EASE).withLayer()
+                                .withEndAction(new Runnable() {
+                                    @Override public void run() {
+                                        if (toastPill != null) {
+                                            toastPill.setVisibility(View.GONE);
+                                            toastPill.setTranslationX(0f);
+                                            toastPill.setTranslationY(0f);
+                                        }
+                                    }
+                                }).start();
+                        return true;
+                    }
+                } else if (act == MotionEvent.ACTION_UP && !swiped) {
+                    handler.removeCallbacks(hideToastPill);
+                    hideToastPill.run();
+                    brighten();
+                    return true;
+                }
+                return false;
             }
         });
         FrameLayout.LayoutParams tpLp = new FrameLayout.LayoutParams(
