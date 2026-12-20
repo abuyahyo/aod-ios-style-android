@@ -37,6 +37,7 @@ import android.util.TypedValue;
 import android.view.Display;
 import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.View;
@@ -44,6 +45,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -366,10 +368,10 @@ public class AodActivity extends Activity implements SensorEventListener {
             incoming.setScaleX(0.99f);
             incoming.setScaleY(0.99f);
             incoming.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
-                    .setInterpolator(new DecelerateInterpolator(2f))
+                    .setInterpolator(IOS_EASE)
                     .setDuration(WAKE_TRANSITION_MS).start();
             outgoing.animate().cancel();
-            outgoing.animate().alpha(0f).setInterpolator(new DecelerateInterpolator(2f))
+            outgoing.animate().alpha(0f).setInterpolator(IOS_EASE)
                     .setDuration(WAKE_TRANSITION_MS).withEndAction(new Runnable() {
                         @Override
                         public void run() {
@@ -441,12 +443,14 @@ public class AodActivity extends Activity implements SensorEventListener {
         return DIM;
     }
 
+    private static final PathInterpolator IOS_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+
     private void applyWallpaperMood(boolean bright) {
         long dur = bright ? WAKE_TRANSITION_MS : 900L;
         if (wallpaperScrim != null) {
             wallpaperScrim.animate().cancel();
             wallpaperScrim.animate().alpha(bright ? 0.22f : getAodScrimAlpha())
-                    .setInterpolator(new DecelerateInterpolator(2f))
+                    .setInterpolator(IOS_EASE)
                     .setDuration(dur).start();
         }
         // Smooth iOS 16–18 Lock Screen <-> AOD layer dimming (zero pixel jump)
@@ -457,25 +461,25 @@ public class AodActivity extends Activity implements SensorEventListener {
                         .alpha(bright ? 1f : 0.74f)
                         .scaleX(bright ? 1.015f : 1f)
                         .scaleY(bright ? 1.076f : 1.06f)
-                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
             if (portraitDate != null) {
                 portraitDate.animate().cancel();
                 portraitDate.animate().alpha(bright ? 1f : 0.72f)
-                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
             if (portraitWidgetsRow != null && portraitWidgetsRow.getVisibility() == View.VISIBLE) {
                 portraitWidgetsRow.animate().cancel();
                 portraitWidgetsRow.animate().alpha(bright ? 1f : 0.58f)
-                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
             if (portraitShortcutsRow != null) {
                 portraitShortcutsRow.animate().cancel();
                 portraitShortcutsRow.animate().alpha(bright ? 1f : 0.36f)
-                        .setInterpolator(new DecelerateInterpolator(2f))
+                        .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
         }
@@ -498,14 +502,14 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void showChargingDynamicPill() {
         if (chargingPill == null || chargingPillText == null) return;
         handler.removeCallbacks(hideChargingPill);
-        chargingPillText.setText("⚡ Зарядка · " + batteryPct + "%");
+        chargingPillText.setText("Зарядка · " + batteryPct + "%");
         chargingPill.setVisibility(View.VISIBLE);
         chargingPill.setAlpha(0f);
         chargingPill.setScaleX(0.75f);
         chargingPill.setScaleY(0.75f);
         chargingPill.setTranslationY(-dp(18));
         chargingPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                .setInterpolator(new DecelerateInterpolator(2f))
+                .setInterpolator(IOS_EASE)
                 .setDuration(380L).start();
         handler.postDelayed(hideChargingPill, 3200L);
     }
@@ -595,6 +599,7 @@ public class AodActivity extends Activity implements SensorEventListener {
                         float dy = e2.getY() - e1.getY();
                         if (isStandBy && Math.abs(dx) > dp(55) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                             int dir = dx < 0 ? 1 : 2; // swipe left -> next, swipe right -> prev
+                            root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                             standByClockStyle = (standByClockStyle + dir) % 3;
                             AodService.setStandByStyle(AodActivity.this, standByClockStyle);
                             applyStandByClockStyle();
@@ -623,10 +628,19 @@ public class AodActivity extends Activity implements SensorEventListener {
         pillBg.setStroke(dp(1.5f), 0xFF30D158);
         chargingPill.setBackground(pillBg);
         chargingPill.setVisibility(View.GONE);
+        View chargeDot = new View(this);
+        GradientDrawable cdBg = new GradientDrawable();
+        cdBg.setShape(GradientDrawable.OVAL);
+        cdBg.setColor(0xFF30D158);
+        chargeDot.setBackground(cdBg);
+        LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        cdLp.rightMargin = dp(9);
+        chargingPill.addView(chargeDot, cdLp);
+
         chargingPillText = new TextView(this);
-        chargingPillText.setTextColor(0xFF30D158);
+        chargingPillText.setTextColor(0xFFF2F2F7);
         chargingPillText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        chargingPillText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        chargingPillText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         chargingPillText.setFontFeatureSettings("tnum");
         chargingPill.addView(chargingPillText);
         FrameLayout.LayoutParams cpLp = new FrameLayout.LayoutParams(
@@ -853,6 +867,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         wrap.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 brighten();
                 if (flash) onFlashlight();
                 else openCamera();
@@ -1288,13 +1303,14 @@ public class AodActivity extends Activity implements SensorEventListener {
             notifBox.addView(stackRim, rimLp);
 
             TextView more = new TextView(this);
-            more.setText("+" + (total - 1) + " уведомлений · нажмите, чтобы раскрыть");
+            more.setText("Ещё " + (total - 1));
             more.setTextColor(0xA6FFFFFF);
             more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             more.setGravity(Gravity.CENTER);
             more.setPadding(0, dp(5), 0, dp(2));
             more.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     notifStackExpanded = true;
                     renderNotifications();
                     brighten();
@@ -1311,6 +1327,7 @@ public class AodActivity extends Activity implements SensorEventListener {
             collapse.setPadding(0, dp(5), 0, dp(2));
             collapse.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     notifStackExpanded = false;
                     renderNotifications();
                     brighten();
@@ -1458,7 +1475,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         clock.setScaleY(targetScaleY * 0.975f);
         clock.setTranslationY(restY + dp(5));
         clock.animate().alpha(1f).translationY(restY).scaleX(1f).scaleY(targetScaleY)
-                .setInterpolator(new DecelerateInterpolator(2f))
+                .setInterpolator(IOS_EASE)
                 .setDuration(WAKE_TRANSITION_MS).start();
     }
 
@@ -1467,7 +1484,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (start < 0f) start = DIM;
         ValueAnimator animator = ValueAnimator.ofFloat(start, target);
         animator.setDuration(duration);
-        animator.setInterpolator(new DecelerateInterpolator(2f));
+        animator.setInterpolator(IOS_EASE);
         animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator a) {

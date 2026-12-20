@@ -20,10 +20,11 @@ import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Space;
@@ -78,6 +79,7 @@ public class MainActivity extends Activity {
     private IosSwitch adaptiveDimSwitch;
 
     private TextView diag;
+    private boolean diagExpanded = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -450,14 +452,26 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { chooseSleepStart(); }
                 });
 
-        // Diagnostics card
-        sectionHeader(column, "ЖУРНАЛ");
-        LinearLayout diagCard = createCard(column);
+        // Clean collapsible diagnostics card (stock Settings feel)
+        sectionHeader(column, "СИСТЕМА");
+        final LinearLayout diagCard = createCard(column);
+        final TextView diagToggleVal = addValueRow(diagCard, "Диагностика", "Скрыта",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        diagExpanded = !diagExpanded;
+                        if (diag != null) diag.setVisibility(diagExpanded ? View.VISIBLE : View.GONE);
+                        refresh();
+                    }
+                });
+        diagToggleVal.setTag("diag_val");
         diag = new TextView(this);
         diag.setTextColor(0xFF8E8E93);
-        diag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        diag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         diag.setTypeface(Typeface.MONOSPACE);
-        diag.setPadding(dp(16), dp(12), dp(16), dp(12));
+        diag.setPadding(dp(16), dp(4), dp(16), dp(14));
+        diag.setVisibility(View.GONE);
         diagCard.addView(diag);
 
         setContentView(scroll);
@@ -598,6 +612,7 @@ public class MainActivity extends Activity {
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 toggleAction.run();
                 refresh();
             }
@@ -707,6 +722,7 @@ public class MainActivity extends Activity {
         tv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (preset == 0) { // Обычный
                     AodService.setClockFont(MainActivity.this, 0);
                     AodService.setClockColor(MainActivity.this, 0);
@@ -966,6 +982,11 @@ public class MainActivity extends Activity {
         sleepTimeValue.setText(formatMinute(AodService.getSleepStartMinute(this))
                 + "–" + formatMinute(AodService.getSleepEndMinute(this)));
 
+        View dv = findViewById(android.R.id.content);
+        if (dv != null) {
+            TextView tv = dv.findViewWithTag("diag_val");
+            if (tv != null) tv.setText(diagExpanded ? "Открыта" : "Скрыта");
+        }
         if (diag != null) {
             String t = Diag.tail(this, 6);
             diag.setText(t == null || t.trim().isEmpty() ? "нет событий" : t);
@@ -1016,8 +1037,8 @@ public class MainActivity extends Activity {
                 return;
             }
             anim = ValueAnimator.ofFloat(progress, target);
-            anim.setDuration(180);
-            anim.setInterpolator(new DecelerateInterpolator());
+            anim.setDuration(220);
+            anim.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
