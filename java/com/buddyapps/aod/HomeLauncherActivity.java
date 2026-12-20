@@ -221,7 +221,8 @@ public class HomeLauncherActivity extends Activity {
                     float dx = ev.getX() - downX;
                     float dy = ev.getY() - downY;
                     if (Math.abs(dx) > dp(12)) dragging = true;
-                    if (!dragging && dy > dp(32) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    if (!dragging && downY > screenH * 0.22f && dy > dp(32) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
                         if (spotlightOverlay != null && spotlightOverlay.getVisibility() != View.VISIBLE) {
                             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                             openSpotlight();
@@ -568,8 +569,19 @@ public class HomeLauncherActivity extends Activity {
         if (spotlightResults == null) return;
         spotlightResults.removeAllViews();
         String q = query.trim().toLowerCase(Locale.getDefault());
+        final android.content.SharedPreferences spFreq = getSharedPreferences(PREFS, MODE_PRIVATE);
+        List<AppEntry> sortedSpot = new ArrayList<AppEntry>(allApps);
+        Collections.sort(sortedSpot, new Comparator<AppEntry>() {
+            @Override
+            public int compare(AppEntry a, AppEntry b) {
+                int fa = spFreq.getInt("freq_" + a.pkg, 0);
+                int fb = spFreq.getInt("freq_" + b.pkg, 0);
+                if (fa != fb) return fb - fa;
+                return a.label.compareToIgnoreCase(b.label);
+            }
+        });
         int shown = 0;
-        for (final AppEntry app : allApps) {
+        for (final AppEntry app : sortedSpot) {
             if (!TextUtils.isEmpty(q) && !app.label.toLowerCase(Locale.getDefault()).contains(q)) continue;
             if (shown >= 12) break;
             shown++;
@@ -873,7 +885,7 @@ public class HomeLauncherActivity extends Activity {
         int endX = targetPage * pageW;
         if (startX == endX) return;
         pageAnimator = ValueAnimator.ofInt(startX, endX);
-        pageAnimator.setDuration(290L);
+        pageAnimator.setDuration(240L);
         pageAnimator.setInterpolator(IOS_EASE);
         pageAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
@@ -894,11 +906,20 @@ public class HomeLauncherActivity extends Activity {
         int maxDots = Math.min(9, pageCount);
         int activeDot = Math.min(currentPage, maxDots - 1);
         for (int i = 0; i < maxDots; i++) {
+            final int targetIdx = i;
             View d = new View(this);
             GradientDrawable gd = new GradientDrawable();
             gd.setShape(GradientDrawable.OVAL);
             gd.setColor(i == activeDot ? 0xFFFFFFFF : 0x66FFFFFF);
             d.setBackground(gd);
+            d.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    if (pager != null && pager.getWidth() > 0) {
+                        animateToPage(targetIdx, pager.getWidth());
+                    }
+                }
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(6), dp(6));
             lp.leftMargin = dp(4);
             lp.rightMargin = dp(4);
@@ -944,10 +965,13 @@ public class HomeLauncherActivity extends Activity {
             public boolean onTouch(View v, MotionEvent event) {
                 int act = event.getActionMasked();
                 if (act == MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90L)
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    v.animate().cancel();
+                    v.animate().scaleX(0.92f).scaleY(0.92f).alpha(0.85f).setDuration(80L)
                             .setInterpolator(IOS_EASE).start();
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(160L)
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180L)
                             .setInterpolator(IOS_EASE).start();
                 }
                 return false;
@@ -987,7 +1011,6 @@ public class HomeLauncherActivity extends Activity {
         tile.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (editMode) {
                     handleEditTap(app);
                 } else {
@@ -1123,6 +1146,11 @@ public class HomeLauncherActivity extends Activity {
         long now = System.currentTimeMillis();
         if (now - lastAppLaunchMs < 300L) return;
         lastAppLaunchMs = now;
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            String fk = "freq_" + app.pkg;
+            sp.edit().putInt(fk, sp.getInt(fk, 0) + 1).apply();
+        } catch (Exception ignored) {}
         try {
             Intent i = new Intent(Intent.ACTION_MAIN);
             i.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -1270,8 +1298,8 @@ public class HomeLauncherActivity extends Activity {
         if (spotlightOverlay != null && spotlightOverlay.getVisibility() == View.VISIBLE) {
             closeSpotlight();
         }
-        if (pager != null && pager.getWidth() > 0) {
-            animateToPage(0, pager.getWidth());
+        if (editMode) {
+            exitEditMode();
         }
         playUnlockCascade();
     }
