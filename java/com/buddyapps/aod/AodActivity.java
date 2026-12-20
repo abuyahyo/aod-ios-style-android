@@ -512,11 +512,14 @@ public class AodActivity extends Activity implements SensorEventListener {
         widgetsLp.topMargin = dp(18);
 
         // 1) Alarm compact pill
-        widgetsRow.addView(buildAlarmPill());
+        widgetsRow.addView(buildAlarmPill(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(54)));
+        widgetsRow.addView(new Space(this), new LinearLayout.LayoutParams(dp(12), dp(1)));
         // 2) Circular Battery Ring (iOS signature Lock Screen widget)
-        widgetsRow.addView(buildBatteryRingWidget());
+        widgetsRow.addView(buildBatteryRingWidget(), new LinearLayout.LayoutParams(dp(54), dp(54)));
+        widgetsRow.addView(new Space(this), new LinearLayout.LayoutParams(dp(12), dp(1)));
         // 3) Mini Month/Day chip (no redundant weekday!)
-        widgetsRow.addView(buildMiniDateChip());
+        widgetsRow.addView(buildMiniDateChip(), new LinearLayout.LayoutParams(dp(54), dp(54)));
 
         portraitContent.addView(widgetsRow, widgetsLp);
 
@@ -596,7 +599,6 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(54));
-        wrapLp.rightMargin = dp(10);
         pill.setLayoutParams(wrapLp);
         return pill;
     }
@@ -604,7 +606,6 @@ public class AodActivity extends Activity implements SensorEventListener {
     private View buildBatteryRingWidget() {
         portraitBatteryRing = new BatteryRingView(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(54), dp(54));
-        lp.rightMargin = dp(10);
         portraitBatteryRing.setLayoutParams(lp);
         return portraitBatteryRing;
     }
@@ -621,7 +622,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitCalMonthShort.setLetterSpacing(0.06f);
         portraitCalMonthShort.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         portraitCalMonthShort.setIncludeFontPadding(false);
-        chip.addView(portraitCalMonthShort);
+        portraitCalMonthShort.setGravity(Gravity.CENTER);
+        chip.addView(portraitCalMonthShort, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         portraitCalDay = new TextView(this);
         portraitCalDay.setText("—");
@@ -630,7 +633,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitCalDay.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         portraitCalDay.setFontFeatureSettings("tnum");
         portraitCalDay.setIncludeFontPadding(false);
-        chip.addView(portraitCalDay);
+        portraitCalDay.setGravity(Gravity.CENTER);
+        chip.addView(portraitCalDay, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         chip.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(54)));
         return chip;
