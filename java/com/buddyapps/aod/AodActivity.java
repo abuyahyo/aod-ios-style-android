@@ -109,6 +109,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private TextView calMonth;
     private TextView calDay;
     private TextView calDayOfWeek;
+    private MiniMonthView miniMonthView;
 
     private LinearLayout statusCard;
     private TextView statusHeader;
@@ -737,28 +738,35 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         standByClockWideDate = new TextView(this);
         standByClockWideDate.setTextColor(0xB3FFFFFF);
-        standByClockWideDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        standByClockWideDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         standByClockWideDate.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        standByClockWideDate.setLetterSpacing(0.06f);
+        standByClockWideDate.setLetterSpacing(0.08f);
         standByClockWideDate.setGravity(Gravity.CENTER);
-        wideClockBox.addView(standByClockWideDate);
+        LinearLayout.LayoutParams wideDateLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wideDateLp.bottomMargin = dp(6);
+        wideClockBox.addView(standByClockWideDate, wideDateLp);
 
         standByClockWide = new TextView(this);
         standByClockWide.setTextColor(0xF2FFFFFF);
-        standByClockWide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 62);
+        standByClockWide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 90);
         standByClockWide.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         standByClockWide.setFontFeatureSettings("tnum");
-        standByClockWide.setLetterSpacing(-0.03f);
+        standByClockWide.setLetterSpacing(-0.04f);
         standByClockWide.setIncludeFontPadding(false);
         standByClockWide.setGravity(Gravity.CENTER);
         wideClockBox.addView(standByClockWide);
 
         standByClockWideSec = new TextView(this);
         standByClockWideSec.setTextColor(0x8CFFFFFF);
-        standByClockWideSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        standByClockWideSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        standByClockWideSec.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         standByClockWideSec.setFontFeatureSettings("tnum");
         standByClockWideSec.setGravity(Gravity.CENTER);
-        wideClockBox.addView(standByClockWideSec);
+        LinearLayout.LayoutParams wideSecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wideSecLp.topMargin = dp(4);
+        wideClockBox.addView(standByClockWideSec, wideSecLp);
         clockWidgetBox.addView(wideClockBox);
 
         clockWidgetBox.setOnClickListener(new View.OnClickListener() {
@@ -784,33 +792,45 @@ public class AodActivity extends Activity implements SensorEventListener {
         rightColumn.setGravity(Gravity.CENTER);
 
         calCard = new LinearLayout(this);
-        calCard.setOrientation(LinearLayout.VERTICAL);
+        calCard.setOrientation(LinearLayout.HORIZONTAL);
         calCard.setGravity(Gravity.CENTER_VERTICAL);
-        calCard.setPadding(dp(24), dp(16), dp(24), dp(16));
+        calCard.setPadding(dp(24), dp(14), dp(20), dp(14));
         calCard.setBackground(glassBackground(0x1CFFFFFF, 26, true));
+
+        LinearLayout calTextCol = new LinearLayout(this);
+        calTextCol.setOrientation(LinearLayout.VERTICAL);
+        calTextCol.setGravity(Gravity.CENTER_VERTICAL);
 
         calMonth = new TextView(this);
         calMonth.setTextColor(0xFFFF453A);
-        calMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        calMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         calMonth.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         calMonth.setLetterSpacing(0.08f);
-        calCard.addView(calMonth);
+        calTextCol.addView(calMonth);
 
         calDay = new TextView(this);
         calDay.setTextColor(0xF2FFFFFF);
-        calDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 62);
+        calDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
         calDay.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         calDay.setFontFeatureSettings("tnum");
         calDay.setIncludeFontPadding(false);
         LinearLayout.LayoutParams dayLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dayLp.topMargin = -dp(4);
-        calCard.addView(calDay, dayLp);
+        calTextCol.addView(calDay, dayLp);
 
         calDayOfWeek = new TextView(this);
         calDayOfWeek.setTextColor(0xB3FFFFFF);
-        calDayOfWeek.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        calCard.addView(calDayOfWeek);
+        calDayOfWeek.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        calTextCol.addView(calDayOfWeek);
+
+        calCard.addView(calTextCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        miniMonthView = new MiniMonthView(this);
+        LinearLayout.LayoutParams mmLp = new LinearLayout.LayoutParams(dp(146), dp(120));
+        mmLp.leftMargin = dp(8);
+        calCard.addView(miniMonthView, mmLp);
 
         LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -919,6 +939,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (calMonth != null) calMonth.setTextColor(night ? 0xFFFF3B30 : 0xFFFF453A);
         if (calDay != null) calDay.setTextColor(mainColor);
         if (calDayOfWeek != null) calDayOfWeek.setTextColor(subColor);
+        if (miniMonthView != null) miniMonthView.setNightMode(night);
 
         if (statusHeader != null) statusHeader.setTextColor(dimColor);
         if (statusBattery != null) statusBattery.setTextColor(mainColor);
@@ -1256,6 +1277,7 @@ public class AodActivity extends Activity implements SensorEventListener {
             if (dow.length() > 1) dow = Character.toUpperCase(dow.charAt(0)) + dow.substring(1);
             calDayOfWeek.setText(dow);
         }
+        if (miniMonthView != null) miniMonthView.refresh();
 
         updateAlarmDisplays();
         updateBatteryDisplays();
@@ -1745,6 +1767,95 @@ public class AodActivity extends Activity implements SensorEventListener {
             canvas.drawRect(w * 0.18f, h * 0.40f, w * 0.82f, h * 0.64f, paint);
             canvas.drawRoundRect(new RectF(w * 0.12f, h * 0.60f, w * 0.88f, h * 0.74f), h * 0.06f, h * 0.06f, paint);
             canvas.drawCircle(w * 0.5f, h * 0.86f, w * 0.09f, paint);
+        }
+    }
+
+    private static final class MiniMonthView extends View {
+        private static final String[] DAYS = {"П", "В", "С", "Ч", "П", "С", "В"};
+        private final Paint headerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint todayBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint todayTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int today = 1;
+        private int daysInMonth = 30;
+        private int firstDayOffset = 0; // 0 = Monday .. 6 = Sunday
+        private boolean nightMode = false;
+
+        MiniMonthView(Context context) {
+            super(context);
+            headerPaint.setTextAlign(Paint.Align.CENTER);
+            headerPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            dayPaint.setTextAlign(Paint.Align.CENTER);
+            dayPaint.setFontFeatureSettings("tnum");
+            todayTextPaint.setTextAlign(Paint.Align.CENTER);
+            todayTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            todayTextPaint.setFontFeatureSettings("tnum");
+            refresh();
+        }
+
+        void setNightMode(boolean night) {
+            this.nightMode = night;
+            invalidate();
+        }
+
+        void refresh() {
+            Calendar cal = Calendar.getInstance();
+            today = cal.get(Calendar.DAY_OF_MONTH);
+            daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH);
+            cal.set(Calendar.DAY_OF_MONTH, 1);
+            int dow = cal.get(Calendar.DAY_OF_WEEK); // Sun=1, Mon=2 .. Sat=7
+            firstDayOffset = (dow + 5) % 7;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float colW = w / 7f;
+            float rowH = h / 7f;
+
+            headerPaint.setTextSize(rowH * 0.56f);
+            dayPaint.setTextSize(rowH * 0.60f);
+            todayTextPaint.setTextSize(rowH * 0.60f);
+
+            int hdrColor = nightMode ? 0x99FF3B30 : 0x7AFFFFFF;
+            int wkndColor = nightMode ? 0x80FF3B30 : 0x5EFFFFFF;
+            int numColor = nightMode ? 0xCCFF3B30 : 0xCCFFFFFF;
+            int todayBg = nightMode ? 0xFFFF3B30 : 0xFFFF453A;
+            int todayTxt = nightMode ? 0xFF1A0000 : 0xFFFFFFFF;
+
+            headerPaint.setColor(hdrColor);
+            float hdrY = rowH * 0.5f - (headerPaint.descent() + headerPaint.ascent()) / 2f;
+            for (int c = 0; c < 7; c++) {
+                headerPaint.setColor(c >= 5 ? wkndColor : hdrColor);
+                canvas.drawText(DAYS[c], colW * c + colW / 2f, hdrY, headerPaint);
+            }
+
+            todayBgPaint.setColor(todayBg);
+            todayTextPaint.setColor(todayTxt);
+            float circleR = Math.min(colW, rowH) * 0.44f;
+
+            for (int d = 1; d <= daysInMonth; d++) {
+                int idx = firstDayOffset + (d - 1);
+                int r = (idx / 7) + 1;
+                int c = idx % 7;
+                if (r >= 7) break;
+
+                float cx = colW * c + colW / 2f;
+                float cy = rowH * r + rowH / 2f;
+                float ty = cy - (dayPaint.descent() + dayPaint.ascent()) / 2f;
+
+                if (d == today) {
+                    canvas.drawCircle(cx, cy, circleR, todayBgPaint);
+                    canvas.drawText(String.valueOf(d), cx, ty, todayTextPaint);
+                } else {
+                    dayPaint.setColor(c >= 5 ? wkndColor : numColor);
+                    canvas.drawText(String.valueOf(d), cx, ty, dayPaint);
+                }
+            }
         }
     }
 }

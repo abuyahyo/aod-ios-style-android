@@ -1,10 +1,15 @@
 package com.buddyapps.aod;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -15,11 +20,13 @@ import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Space;
 import android.widget.TextView;
 import android.widget.TimePicker;
 
@@ -27,24 +34,34 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private Button toggle;
-    private Button standbyToggle;
-    private Button wallpaperToggle;
-    private Button mediaCardToggle;
-    private Button notifToggle;
-    private Button notifContentToggle;
-    private Button nightModeToggle;
-    private Button faceDownToggle;
-    private Button pocketToggle;
-    private Button motionWakeToggle;
-    private Button burnInToggle;
-    private Button sleepScheduleToggle;
-    private Button sleepScheduleTimes;
+    private View heroStatusDot;
+    private TextView heroTitle;
+    private TextView heroSubtitle;
+    private IosSwitch heroSwitch;
 
-    private Button overlayPerm;
-    private Button batteryPerm;
-    private Button notifPerm;
-    private TextView status;
+    private TextView permHeader;
+    private LinearLayout permCard;
+    private View overlayPermRow;
+    private View overlayPermDiv;
+    private View batteryPermRow;
+    private View batteryPermDiv;
+    private View notifPermRow;
+
+    private IosSwitch standbySwitch;
+    private IosSwitch wallpaperSwitch;
+    private IosSwitch mediaCardSwitch;
+    private IosSwitch notifSwitch;
+    private IosSwitch notifContentSwitch;
+    private IosSwitch nightModeSwitch;
+
+    private IosSwitch faceDownSwitch;
+    private IosSwitch pocketSwitch;
+    private IosSwitch motionWakeSwitch;
+    private IosSwitch burnInSwitch;
+
+    private IosSwitch sleepScheduleSwitch;
+    private TextView sleepTimeValue;
+
     private TextView diag;
 
     @Override
@@ -61,161 +78,442 @@ public class MainActivity extends Activity {
                 getResources().getDisplayMetrics());
     }
 
+    private GradientDrawable rounded(int color, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
+        return d;
+    }
+
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF0B0B0D);
+        scroll.setBackgroundColor(0xFF000000);
+        scroll.setVerticalScrollBarEnabled(false);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(24), dp(44), dp(24), dp(40));
+        column.setPadding(dp(16), dp(40), dp(16), dp(36));
         scroll.addView(column);
 
+        // Large iOS-style header
         TextView title = new TextView(this);
         title.setText("AOD & StandBy");
         title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setLetterSpacing(-0.02f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setLetterSpacing(-0.025f);
+        title.setPadding(dp(4), 0, dp(4), 0);
         column.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("Экран блокировки и режим ожидания как на iOS");
         subtitle.setTextColor(0xFF8E8E93);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.bottomMargin = dp(20);
-        column.addView(subtitle, subLp);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        subtitle.setPadding(dp(4), dp(2), dp(4), dp(18));
+        column.addView(subtitle);
 
-        status = new TextView(this);
-        status.setTextColor(0xFF8E8E93);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.bottomMargin = dp(14);
-        column.addView(status, statusLp);
-
-        toggle = button("Включить AOD", 0xFF0A84FF, 0xFFFFFFFF);
-        toggle.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { onToggle(); }
-        });
-        add(column, toggle, 8);
-
-        Button preview = button("Показать экран AOD (Портрет)", 0xFF1C1C1E, 0xFFFFFFFF);
-        preview.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, AodActivity.class)); }
-        });
-        add(column, preview, 8);
-
-        Button standbyPreview = button("Показать режим StandBy (Ожидание)", 0xFF1C1C1E, 0xFF0A84FF);
-        standbyPreview.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Intent intent = new Intent(MainActivity.this, AodActivity.class);
-                intent.putExtra("preview_standby", true);
-                startActivity(intent);
+        // Master Hero Card
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.HORIZONTAL);
+        heroCard.setGravity(Gravity.CENTER_VERTICAL);
+        heroCard.setBackground(rounded(0xFF1C1C1E, 20));
+        heroCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        attachPressFeedback(heroCard);
+        heroCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onToggle();
             }
         });
-        add(column, standbyPreview, 8);
 
-        Button dreamSettings = button("Настроить системную заставку StandBy", 0xFF1C1C1E, 0xFF0A84FF);
-        dreamSettings.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openDreamSettings(); }
-        });
-        add(column, dreamSettings, 8);
+        heroStatusDot = new View(this);
+        heroStatusDot.setBackground(circle(0xFF636366));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dotLp.rightMargin = dp(12);
+        heroCard.addView(heroStatusDot, dotLp);
 
-        TextView settingsTitle = new TextView(this);
-        settingsTitle.setText("НАСТРОЙКИ РЕЖИМОВ");
-        settingsTitle.setTextColor(0xFF8E8E93);
-        settingsTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        settingsTitle.setLetterSpacing(0.08f);
-        settingsTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        stLp.topMargin = dp(22);
-        stLp.bottomMargin = dp(6);
-        column.addView(settingsTitle, stLp);
+        LinearLayout heroText = new LinearLayout(this);
+        heroText.setOrientation(LinearLayout.VERTICAL);
 
-        standbyToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setStandByEnabled(MainActivity.this, !AodService.isStandByEnabled(MainActivity.this)); }
-        });
-        wallpaperToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setShowWallpaper(MainActivity.this, !AodService.isShowWallpaper(MainActivity.this)); }
-        });
-        mediaCardToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setShowMediaCard(MainActivity.this, !AodService.isShowMediaCard(MainActivity.this)); }
-        });
-        notifToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setShowNotifications(MainActivity.this, !AodService.isShowNotifications(MainActivity.this)); }
-        });
-        notifContentToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setNotificationContentVisible(MainActivity.this, !AodService.isNotificationContentVisible(MainActivity.this)); }
-        });
-        nightModeToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setNightModeEnabled(MainActivity.this, !AodService.isNightModeEnabled(MainActivity.this)); }
-        });
-        faceDownToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setFaceDownOffEnabled(MainActivity.this, !AodService.isFaceDownOffEnabled(MainActivity.this)); }
-        });
-        pocketToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setPocketModeEnabled(MainActivity.this, !AodService.isPocketModeEnabled(MainActivity.this)); }
-        });
-        motionWakeToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setMotionToWakeEnabled(MainActivity.this, !AodService.isMotionToWakeEnabled(MainActivity.this)); }
-        });
-        burnInToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setBurnInProtectionEnabled(MainActivity.this, !AodService.isBurnInProtectionEnabled(MainActivity.this)); }
-        });
-        sleepScheduleToggle = addToggle(column, new Runnable() {
-            @Override public void run() { AodService.setSleepScheduleEnabled(MainActivity.this, !AodService.isSleepScheduleEnabled(MainActivity.this)); }
-        });
+        heroTitle = new TextView(this);
+        heroTitle.setText("AOD выключен");
+        heroTitle.setTextColor(0xFFFFFFFF);
+        heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        heroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heroText.addView(heroTitle);
 
-        sleepScheduleTimes = button("Время сна: 22:00–07:00", 0xFF1C1C1E, 0xFFFFFFFF);
-        sleepScheduleTimes.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { chooseSleepStart(); }
-        });
-        add(column, sleepScheduleTimes, 8);
+        heroSubtitle = new TextView(this);
+        heroSubtitle.setText("Нажмите, чтобы включить");
+        heroSubtitle.setTextColor(0xFF8E8E93);
+        heroSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        heroText.addView(heroSubtitle);
 
-        overlayPerm = button("Разрешить показ поверх окон", 0xFF1C1C1E, 0xFFFF453A);
-        overlayPerm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openOverlaySettings(); }
-        });
-        add(column, overlayPerm, 14);
+        heroCard.addView(heroText, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        batteryPerm = button("Не выключать в фоне", 0xFF1C1C1E, 0xFFFF9F0A);
-        batteryPerm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openBatterySettings(); }
-        });
-        add(column, batteryPerm, 8);
+        heroSwitch = new IosSwitch(this);
+        heroSwitch.setActiveColor(0xFF34C759);
+        heroSwitch.setClickable(false);
+        heroCard.addView(heroSwitch, new LinearLayout.LayoutParams(dp(50), dp(30)));
 
-        notifPerm = button("Разрешить доступ к уведомлениям", 0xFF1C1C1E, 0xFF0A84FF);
-        notifPerm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openNotificationSettings(); }
-        });
-        add(column, notifPerm, 8);
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.bottomMargin = dp(6);
+        column.addView(heroCard, heroLp);
 
+        // Permissions section (shown only when needed)
+        permHeader = sectionHeader(column, "ТРЕБУЮТСЯ РАЗРЕШЕНИЯ");
+        permCard = createCard(column);
+
+        overlayPermRow = buildActionRow(permCard, "Поверх окон", "Для показа экрана AOD",
+                0xFFFF453A, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openOverlaySettings(); }
+                });
+        overlayPermDiv = addDivider(permCard);
+
+        batteryPermRow = buildActionRow(permCard, "Работа в фоне", "Отключить оптимизацию батареи",
+                0xFFFF9F0A, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openBatterySettings(); }
+                });
+        batteryPermDiv = addDivider(permCard);
+
+        notifPermRow = buildActionRow(permCard, "Доступ к уведомлениям", "Для карточек и плеера",
+                0xFF0A84FF, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openNotificationSettings(); }
+                });
+
+        // Preview section
+        sectionHeader(column, "ПРЕДПРОСМОТР");
+        LinearLayout previewCard = createCard(column);
+        buildActionRow(previewCard, "Экран AOD (Портрет)", null, 0xFF0A84FF,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        startActivity(new Intent(MainActivity.this, AodActivity.class));
+                    }
+                });
+        addDivider(previewCard);
+        buildActionRow(previewCard, "Режим StandBy (Ожидание)", null, 0xFF30D158,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Intent intent = new Intent(MainActivity.this, AodActivity.class);
+                        intent.putExtra("preview_standby", true);
+                        startActivity(intent);
+                    }
+                });
+        addDivider(previewCard);
+        buildActionRow(previewCard, "Системная заставка StandBy", null, 0xFF8E8E93,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openDreamSettings(); }
+                });
+
+        // Display & Appearance section
+        sectionHeader(column, "ЭКРАН И ВНЕШНИЙ ВИД");
+        LinearLayout displayCard = createCard(column);
+
+        standbySwitch = addSwitchRow(displayCard, "StandBy при зарядке", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setStandByEnabled(MainActivity.this,
+                                !AodService.isStandByEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        wallpaperSwitch = addSwitchRow(displayCard, "Обои на AOD", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setShowWallpaper(MainActivity.this,
+                                !AodService.isShowWallpaper(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        mediaCardSwitch = addSwitchRow(displayCard, "Плеер (Now Playing)", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setShowMediaCard(MainActivity.this,
+                                !AodService.isShowMediaCard(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        notifSwitch = addSwitchRow(displayCard, "Уведомления на экране", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setShowNotifications(MainActivity.this,
+                                !AodService.isShowNotifications(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        notifContentSwitch = addSwitchRow(displayCard, "Текст уведомлений",
+                "Если выключено — только значок", 0xFFFF9F0A,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setNotificationContentVisible(MainActivity.this,
+                                !AodService.isNotificationContentVisible(MainActivity.this));
+                    }
+                });
+        addDivider(displayCard);
+        nightModeSwitch = addSwitchRow(displayCard, "Красный ночной режим",
+                "В темноте StandBy переходит в красный", 0xFFFF453A,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setNightModeEnabled(MainActivity.this,
+                                !AodService.isNightModeEnabled(MainActivity.this));
+                    }
+                });
+
+        // Sensors & Battery section
+        sectionHeader(column, "ДАТЧИКИ И ЗАЩИТА");
+        LinearLayout sensorCard = createCard(column);
+
+        faceDownSwitch = addSwitchRow(sensorCard, "Гасить экраном вниз", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setFaceDownOffEnabled(MainActivity.this,
+                                !AodService.isFaceDownOffEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(sensorCard);
+        pocketSwitch = addSwitchRow(sensorCard, "Режим в кармане", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setPocketModeEnabled(MainActivity.this,
+                                !AodService.isPocketModeEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(sensorCard);
+        motionWakeSwitch = addSwitchRow(sensorCard, "Пробуждение при поднятии", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setMotionToWakeEnabled(MainActivity.this,
+                                !AodService.isMotionToWakeEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(sensorCard);
+        burnInSwitch = addSwitchRow(sensorCard, "Защита от выгорания OLED", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setBurnInProtectionEnabled(MainActivity.this,
+                                !AodService.isBurnInProtectionEnabled(MainActivity.this));
+                    }
+                });
+
+        // Sleep schedule section
+        sectionHeader(column, "РАСПИСАНИЕ СНА");
+        LinearLayout sleepCard = createCard(column);
+
+        sleepScheduleSwitch = addSwitchRow(sleepCard, "Включать по расписанию", null, 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setSleepScheduleEnabled(MainActivity.this,
+                                !AodService.isSleepScheduleEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(sleepCard);
+        sleepTimeValue = addValueRow(sleepCard, "Время сна", "22:00–07:00",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseSleepStart(); }
+                });
+
+        // Diagnostics card
+        sectionHeader(column, "ЖУРНАЛ");
+        LinearLayout diagCard = createCard(column);
         diag = new TextView(this);
-        diag.setTextColor(0xFF6E6E73);
+        diag.setTextColor(0xFF8E8E93);
         diag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         diag.setTypeface(Typeface.MONOSPACE);
-        LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        diagLp.topMargin = dp(22);
-        column.addView(diag, diagLp);
+        diag.setPadding(dp(16), dp(12), dp(16), dp(12));
+        diagCard.addView(diag);
 
         setContentView(scroll);
     }
 
-    private Button addToggle(LinearLayout column, final Runnable toggleAction) {
-        Button b = button("", 0xFF1C1C1E, 0xFFFFFFFF);
-        b.setOnClickListener(new View.OnClickListener() {
+    private TextView sectionHeader(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(0xFF8E8E93);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setLetterSpacing(0.05f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(20);
+        lp.bottomMargin = dp(6);
+        lp.leftMargin = dp(12);
+        parent.addView(tv, lp);
+        return tv;
+    }
+
+    private LinearLayout createCard(LinearLayout parent) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(0xFF1C1C1E, 18));
+        parent.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return card;
+    }
+
+    private View addDivider(LinearLayout card) {
+        View line = new View(this);
+        line.setBackgroundColor(0xFF2C2C2E);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f)));
+        lp.leftMargin = dp(16);
+        card.addView(line, lp);
+        return line;
+    }
+
+    private void attachPressFeedback(final View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    view.setAlpha(0.70f);
+                } else if (event.getAction() == MotionEvent.ACTION_UP
+                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    view.animate().alpha(1f).setDuration(120).start();
+                }
+                return false;
+            }
+        });
+    }
+
+    private View buildActionRow(LinearLayout card, String title, String subtitle,
+                                int accentColor, View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(16), dp(13));
+        attachPressFeedback(row);
+        row.setOnClickListener(listener);
+
+        View dot = new View(this);
+        dot.setBackground(circle(accentColor));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.rightMargin = dp(12);
+        row.addView(dot, dotLp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        textCol.addView(tv);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextColor(0xFF8E8E93);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            textCol.addView(sub);
+        }
+
+        row.addView(textCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextColor(0xFF636366);
+        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        chevron.setIncludeFontPadding(false);
+        row.addView(chevron);
+
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private IosSwitch addSwitchRow(LinearLayout card, String title, String subtitle,
+                                   int activeColor, final Runnable toggleAction) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        attachPressFeedback(row);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        textCol.addView(tv);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextColor(0xFF8E8E93);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            textCol.addView(sub);
+        }
+
+        LinearLayout.LayoutParams txtLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        txtLp.rightMargin = dp(12);
+        row.addView(textCol, txtLp);
+
+        final IosSwitch sw = new IosSwitch(this);
+        sw.setActiveColor(activeColor);
+        sw.setClickable(false);
+        row.addView(sw, new LinearLayout.LayoutParams(dp(48), dp(28)));
+
+        row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 toggleAction.run();
                 refresh();
             }
         });
-        add(column, b, 8);
-        return b;
+
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return sw;
+    }
+
+    private TextView addValueRow(LinearLayout card, String title, String value,
+                                 View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(16), dp(13));
+        attachPressFeedback(row);
+        row.setOnClickListener(listener);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        row.addView(tv, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextColor(0xFF0A84FF);
+        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        val.setFontFeatureSettings("tnum");
+        row.addView(val);
+
+        Space sp = new Space(this);
+        row.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
+
+        TextView chevron = new TextView(this);
+        chevron.setText("›");
+        chevron.setTextColor(0xFF636366);
+        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        chevron.setIncludeFontPadding(false);
+        row.addView(chevron);
+
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return val;
     }
 
     private void chooseSleepStart() {
@@ -240,39 +538,14 @@ public class MainActivity extends Activity {
         return String.format(Locale.getDefault(), "%02d:%02d", value / 60, value % 60);
     }
 
-    private void add(LinearLayout parent, View view, float topMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(topMargin);
-        parent.addView(view, lp);
-    }
-
-    private void setColor(Button b, int color) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(16));
-        b.setBackground(bg);
-    }
-
-    private Button button(String text, int color, int textColor) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        b.setTextColor(textColor);
-        b.setGravity(Gravity.CENTER);
-        setColor(b, color);
-        b.setPadding(dp(16), dp(13), dp(16), dp(13));
-        b.setStateListAnimator(null);
-        b.setElevation(0);
-        return b;
-    }
-
     private void onToggle() {
         if (AodService.isEnabled(this)) {
             AodService.start(this, false);
         } else {
-            if (!Settings.canDrawOverlays(this)) { openOverlaySettings(); return; }
+            if (!Settings.canDrawOverlays(this)) {
+                openOverlaySettings();
+                return;
+            }
             AodService.start(this, true);
         }
         refresh();
@@ -297,14 +570,20 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
-        try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) {}
+        try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        } catch (Exception ignored) {
+        }
     }
 
     private void openNotificationListenerList() {
         try {
             startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
         } catch (Exception e) {
-            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -347,53 +626,71 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void styleToggle(Button b, String label, boolean on) {
-        b.setText(label + ": " + (on ? "ВКЛ" : "ВЫКЛ"));
-        b.setTextColor(on ? 0xFF30D158 : 0xFF8E8E93);
-    }
-
     private void refresh() {
         boolean overlay = Settings.canDrawOverlays(this);
         boolean enabled = AodService.isEnabled(this);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         boolean batteryOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        boolean notifOk = NotifService.hasAccess(this);
 
-        toggle.setText(enabled && overlay ? "Выключить AOD" : "Включить AOD");
-        setColor(toggle, enabled && overlay ? 0xFF2C2C2E : 0xFF0A84FF);
+        boolean active = enabled && overlay;
+        heroSwitch.setChecked(active, true);
+        if (active && AodService.running) {
+            heroStatusDot.setBackground(circle(0xFF30D158));
+            heroTitle.setText("AOD включён");
+            heroSubtitle.setText("Служба работает в фоне");
+        } else if (active) {
+            heroStatusDot.setBackground(circle(0xFFFF9F0A));
+            heroTitle.setText("AOD запускается");
+            heroSubtitle.setText("Ожидание службы...");
+        } else if (enabled) {
+            heroStatusDot.setBackground(circle(0xFFFF453A));
+            heroTitle.setText("Нужно разрешение");
+            heroSubtitle.setText("Разрешите показ поверх окон");
+        } else {
+            heroStatusDot.setBackground(circle(0xFF636366));
+            heroTitle.setText("AOD выключен");
+            heroSubtitle.setText(overlay ? "Нажмите, чтобы включить" : "Нужно разрешение поверх окон");
+        }
 
-        styleToggle(standbyToggle, "StandBy при зарядке", AodService.isStandByEnabled(this));
-        styleToggle(wallpaperToggle, "Обои на AOD", AodService.isShowWallpaper(this));
-        styleToggle(mediaCardToggle, "Плеер (Now Playing)", AodService.isShowMediaCard(this));
-        styleToggle(notifToggle, "Уведомления на экране", AodService.isShowNotifications(this));
+        String err = AodService.getLastError(this);
+        if (!err.isEmpty()) {
+            heroSubtitle.setText("Ошибка: " + err);
+        }
 
-        boolean showContent = AodService.isNotificationContentVisible(this);
-        notifContentToggle.setText(showContent ? "Текст уведомлений: ПОКАЗЫВАТЬ" : "Текст уведомлений: СКРЫТЬ");
-        notifContentToggle.setTextColor(showContent ? 0xFFFF9F0A : 0xFF30D158);
+        // Permissions card visibility & clean dividers
+        boolean needAnyPerm = !overlay || !batteryOk || !notifOk;
+        permHeader.setVisibility(needAnyPerm ? View.VISIBLE : View.GONE);
+        permCard.setVisibility(needAnyPerm ? View.VISIBLE : View.GONE);
 
-        boolean night = AodService.isNightModeEnabled(this);
-        nightModeToggle.setText("Красный ночной режим StandBy: " + (night ? "ВКЛ" : "ВЫКЛ"));
-        nightModeToggle.setTextColor(night ? 0xFFFF453A : 0xFF8E8E93);
+        overlayPermRow.setVisibility(overlay ? View.GONE : View.VISIBLE);
+        batteryPermRow.setVisibility(batteryOk ? View.GONE : View.VISIBLE);
+        notifPermRow.setVisibility(notifOk ? View.GONE : View.VISIBLE);
 
-        styleToggle(faceDownToggle, "Гасить экраном вниз", AodService.isFaceDownOffEnabled(this));
-        styleToggle(pocketToggle, "Режим в кармане", AodService.isPocketModeEnabled(this));
-        styleToggle(motionWakeToggle, "Пробуждение при поднятии", AodService.isMotionToWakeEnabled(this));
-        styleToggle(burnInToggle, "Защита от выгорания OLED", AodService.isBurnInProtectionEnabled(this));
-        styleToggle(sleepScheduleToggle, "Расписание сна", AodService.isSleepScheduleEnabled(this));
+        overlayPermDiv.setVisibility(!overlay && (!batteryOk || !notifOk) ? View.VISIBLE : View.GONE);
+        batteryPermDiv.setVisibility(!batteryOk && !notifOk ? View.VISIBLE : View.GONE);
 
-        sleepScheduleTimes.setText("Время сна: "
-                + formatMinute(AodService.getSleepStartMinute(this)) + "–"
-                + formatMinute(AodService.getSleepEndMinute(this)));
+        // Switches
+        standbySwitch.setChecked(AodService.isStandByEnabled(this), true);
+        wallpaperSwitch.setChecked(AodService.isShowWallpaper(this), true);
+        mediaCardSwitch.setChecked(AodService.isShowMediaCard(this), true);
+        notifSwitch.setChecked(AodService.isShowNotifications(this), true);
+        notifContentSwitch.setChecked(AodService.isNotificationContentVisible(this), true);
+        nightModeSwitch.setChecked(AodService.isNightModeEnabled(this), true);
 
-        overlayPerm.setVisibility(overlay ? View.GONE : View.VISIBLE);
-        batteryPerm.setVisibility(batteryOk ? View.GONE : View.VISIBLE);
-        notifPerm.setVisibility(NotifService.hasAccess(this) ? View.GONE : View.VISIBLE);
+        faceDownSwitch.setChecked(AodService.isFaceDownOffEnabled(this), true);
+        pocketSwitch.setChecked(AodService.isPocketModeEnabled(this), true);
+        motionWakeSwitch.setChecked(AodService.isMotionToWakeEnabled(this), true);
+        burnInSwitch.setChecked(AodService.isBurnInProtectionEnabled(this), true);
 
-        status.setText((enabled ? "AOD включён" : "AOD выключен")
-                + (overlay ? " · разрешение есть" : " · нужно разрешение")
-                + (AodService.running ? " · служба работает" : " · служба не работает")
-                + (AodService.getLastError(this).isEmpty() ? "" : "\nОшибка: " + AodService.getLastError(this)));
+        sleepScheduleSwitch.setChecked(AodService.isSleepScheduleEnabled(this), true);
+        sleepTimeValue.setText(formatMinute(AodService.getSleepStartMinute(this))
+                + "–" + formatMinute(AodService.getSleepEndMinute(this)));
 
-        if (diag != null) diag.setText("Журнал:\n" + Diag.tail(this, 6));
+        if (diag != null) {
+            String t = Diag.tail(this, 6);
+            diag.setText(t == null || t.trim().isEmpty() ? "нет событий" : t);
+        }
     }
 
     @Override
@@ -406,5 +703,76 @@ public class MainActivity extends Activity {
             }, 800L);
         }
         refresh();
+    }
+
+    private static final class IosSwitch extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private float progress = 0f;
+        private boolean checked = false;
+        private int activeColor = 0xFF34C759;
+        private ValueAnimator anim;
+
+        IosSwitch(Context context) {
+            super(context);
+            thumbPaint.setColor(0xFFFFFFFF);
+            thumbPaint.setShadowLayer(4f, 0f, 1.5f, 0x44000000);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+        }
+
+        void setActiveColor(int color) {
+            this.activeColor = color;
+            invalidate();
+        }
+
+        void setChecked(boolean value, boolean animate) {
+            if (this.checked == value) return;
+            this.checked = value;
+            float target = value ? 1f : 0f;
+            if (anim != null) anim.cancel();
+            if (!animate || getWidth() == 0) {
+                progress = target;
+                invalidate();
+                return;
+            }
+            anim = ValueAnimator.ofFloat(progress, target);
+            anim.setDuration(180);
+            anim.setInterpolator(new DecelerateInterpolator());
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    progress = (Float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        private int blendColor(int from, int to, float t) {
+            int a = (int) (((from >>> 24) & 0xFF) + ((((to >>> 24) & 0xFF) - ((from >>> 24) & 0xFF)) * t));
+            int r = (int) (((from >>> 16) & 0xFF) + ((((to >>> 16) & 0xFF) - ((from >>> 16) & 0xFF)) * t));
+            int g = (int) (((from >>> 8) & 0xFF) + ((((to >>> 8) & 0xFF) - ((from >>> 8) & 0xFF)) * t));
+            int b = (int) ((from & 0xFF) + (((to & 0xFF) - (from & 0xFF)) * t));
+            return (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float radius = h / 2f;
+            trackRect.set(0, 0, w, h);
+            trackPaint.setColor(blendColor(0xFF39393D, activeColor, progress));
+            canvas.drawRoundRect(trackRect, radius, radius, trackPaint);
+
+            float pad = h * 0.08f;
+            float thumbR = (h - pad * 2f) / 2f;
+            float cx = pad + thumbR + (w - (pad + thumbR) * 2f) * progress;
+            float cy = h / 2f;
+            canvas.drawCircle(cx, cy, thumbR, thumbPaint);
+        }
     }
 }
