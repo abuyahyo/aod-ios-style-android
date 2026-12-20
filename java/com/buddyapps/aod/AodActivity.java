@@ -115,6 +115,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     private TextView statusBattery;
     private TextView statusAlarm;
     private TextView statusNotifs;
+    private BatteryRingView standByBatteryRing;
+    private Glyph standByAlarmGlyph;
 
     // State
     private boolean isStandBy = false;
@@ -726,7 +728,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         analogClock = new AnalogClockView(this);
         analogClock.setVisibility(View.GONE);
-        clockWidgetBox.addView(analogClock, new LinearLayout.LayoutParams(dp(220), dp(220)));
+        clockWidgetBox.addView(analogClock, new LinearLayout.LayoutParams(dp(260), dp(260)));
 
         wideClockBox = new LinearLayout(this);
         wideClockBox.setOrientation(LinearLayout.VERTICAL);
@@ -784,75 +786,103 @@ public class AodActivity extends Activity implements SensorEventListener {
         calCard = new LinearLayout(this);
         calCard.setOrientation(LinearLayout.VERTICAL);
         calCard.setGravity(Gravity.CENTER_VERTICAL);
-        calCard.setPadding(dp(20), dp(16), dp(20), dp(16));
-        calCard.setBackground(glassBackground(0x1CFFFFFF, 22, true));
+        calCard.setPadding(dp(24), dp(16), dp(24), dp(16));
+        calCard.setBackground(glassBackground(0x1CFFFFFF, 26, true));
 
         calMonth = new TextView(this);
         calMonth.setTextColor(0xFFFF453A);
-        calMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        calMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         calMonth.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         calMonth.setLetterSpacing(0.08f);
         calCard.addView(calMonth);
 
         calDay = new TextView(this);
         calDay.setTextColor(0xF2FFFFFF);
-        calDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
+        calDay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 62);
         calDay.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         calDay.setFontFeatureSettings("tnum");
         calDay.setIncludeFontPadding(false);
         LinearLayout.LayoutParams dayLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dayLp.topMargin = -dp(2);
+        dayLp.topMargin = -dp(4);
         calCard.addView(calDay, dayLp);
 
         calDayOfWeek = new TextView(this);
         calDayOfWeek.setTextColor(0xB3FFFFFF);
-        calDayOfWeek.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        calDayOfWeek.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         calCard.addView(calDayOfWeek);
 
         LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        calLp.bottomMargin = dp(10);
+        calLp.bottomMargin = dp(12);
         rightColumn.addView(calCard, calLp);
 
         statusCard = new LinearLayout(this);
-        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setOrientation(LinearLayout.HORIZONTAL);
         statusCard.setGravity(Gravity.CENTER_VERTICAL);
-        statusCard.setPadding(dp(20), dp(14), dp(20), dp(14));
-        statusCard.setBackground(glassBackground(0x1CFFFFFF, 22, true));
+        statusCard.setPadding(dp(24), dp(14), dp(24), dp(14));
+        statusCard.setBackground(glassBackground(0x1CFFFFFF, 26, true));
+
+        LinearLayout statusTextCol = new LinearLayout(this);
+        statusTextCol.setOrientation(LinearLayout.VERTICAL);
+        statusTextCol.setGravity(Gravity.CENTER_VERTICAL);
 
         statusHeader = new TextView(this);
         statusHeader.setText("СТАТУС УСТРОЙСТВА");
         statusHeader.setTextColor(0x8CFFFFFF);
-        statusHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        statusHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         statusHeader.setLetterSpacing(0.08f);
-        statusCard.addView(statusHeader);
+        statusTextCol.addView(statusHeader);
 
         statusBattery = new TextView(this);
-        statusBattery.setText("⚡ 100%");
+        statusBattery.setText("Батарея");
         statusBattery.setTextColor(0xF2FFFFFF);
-        statusBattery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        statusBattery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         statusBattery.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         statusBattery.setFontFeatureSettings("tnum");
         LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        batLp.topMargin = dp(2);
-        statusCard.addView(statusBattery, batLp);
+        batLp.topMargin = dp(4);
+        statusTextCol.addView(statusBattery, batLp);
+
+        LinearLayout alarmRow = new LinearLayout(this);
+        alarmRow.setOrientation(LinearLayout.HORIZONTAL);
+        alarmRow.setGravity(Gravity.CENTER_VERTICAL);
+        standByAlarmGlyph = new Glyph(this, Glyph.BELL);
+        standByAlarmGlyph.setColor(0xB3FFFFFF);
+        alarmRow.addView(standByAlarmGlyph, new LinearLayout.LayoutParams(dp(14), dp(14)));
 
         statusAlarm = new TextView(this);
-        statusAlarm.setText("⏰ Будильник: —");
+        statusAlarm.setText("—");
         statusAlarm.setTextColor(0xB3FFFFFF);
-        statusAlarm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        LinearLayout.LayoutParams almLp = new LinearLayout.LayoutParams(
+        statusAlarm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        statusAlarm.setFontFeatureSettings("tnum");
+        LinearLayout.LayoutParams almTxtLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        almLp.topMargin = dp(2);
-        statusCard.addView(statusAlarm, almLp);
+        almTxtLp.leftMargin = dp(6);
+        alarmRow.addView(statusAlarm, almTxtLp);
+
+        LinearLayout.LayoutParams almRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        almRowLp.topMargin = dp(6);
+        statusTextCol.addView(alarmRow, almRowLp);
 
         statusNotifs = new TextView(this);
         statusNotifs.setTextColor(0x8CFFFFFF);
-        statusNotifs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        statusNotifs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusNotifs.setVisibility(View.GONE);
-        statusCard.addView(statusNotifs);
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        snLp.topMargin = dp(4);
+        statusTextCol.addView(statusNotifs, snLp);
+
+        statusCard.addView(statusTextCol, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        standByBatteryRing = new BatteryRingView(this);
+        standByBatteryRing.setTextSizeSp(18f);
+        standByBatteryRing.setStrokeWidthDp(6.0f);
+        statusCard.addView(standByBatteryRing, new LinearLayout.LayoutParams(dp(78), dp(78)));
 
         rightColumn.addView(statusCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -894,18 +924,20 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (statusBattery != null) statusBattery.setTextColor(mainColor);
         if (statusAlarm != null) statusAlarm.setTextColor(subColor);
         if (statusNotifs != null) statusNotifs.setTextColor(dimColor);
+        if (standByAlarmGlyph != null) standByAlarmGlyph.setColor(subColor);
+        if (standByBatteryRing != null) standByBatteryRing.setNightMode(night);
 
         if (calCard != null) {
             GradientDrawable d = new GradientDrawable();
             d.setColor(cardColor);
-            d.setCornerRadius(dp(22));
+            d.setCornerRadius(dp(26));
             d.setStroke(dp(1), night ? 0x33FF3B30 : 0x1EFFFFFF);
             calCard.setBackground(d);
         }
         if (statusCard != null) {
             GradientDrawable d = new GradientDrawable();
             d.setColor(cardColor);
-            d.setCornerRadius(dp(22));
+            d.setCornerRadius(dp(26));
             d.setStroke(dp(1), night ? 0x33FF3B30 : 0x1EFFFFFF);
             statusCard.setBackground(d);
         }
@@ -1230,10 +1262,9 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void updateBatteryDisplays() {
-        String pctStr = (batteryPct >= 0) ? (batteryPct + "%") : "—";
-        String statusStr = (batteryIsCharging ? "⚡ " : "") + pctStr + (batteryIsCharging ? " · Зарядка" : "");
         if (portraitBatteryRing != null) portraitBatteryRing.setBattery(batteryPct, batteryIsCharging);
-        if (statusBattery != null) statusBattery.setText(statusStr);
+        if (standByBatteryRing != null) standByBatteryRing.setBattery(batteryPct, batteryIsCharging);
+        if (statusBattery != null) statusBattery.setText(batteryIsCharging ? "Зарядка" : "Батарея");
     }
 
     private void updateAlarmDisplays() {
@@ -1249,7 +1280,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         } catch (Exception ignored) {
         }
         if (portraitAlarmValue != null) portraitAlarmValue.setText(alarmText);
-        if (statusAlarm != null) statusAlarm.setText("⏰ Будильник: " + alarmText);
+        if (statusAlarm != null) statusAlarm.setText(alarmText);
     }
 
     @Override
@@ -1487,6 +1518,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int pct = -1;
         private boolean charging = false;
+        private boolean night = false;
 
         BatteryRingView(Context context) {
             super(context);
@@ -1506,6 +1538,25 @@ public class AodActivity extends Activity implements SensorEventListener {
             text.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         }
 
+        void setTextSizeSp(float sp) {
+            text.setTextSize(sp * getResources().getDisplayMetrics().density);
+            invalidate();
+        }
+
+        void setStrokeWidthDp(float dpVal) {
+            float px = dpVal * getResources().getDisplayMetrics().density;
+            track.setStrokeWidth(px);
+            progress.setStrokeWidth(px);
+            invalidate();
+        }
+
+        void setNightMode(boolean night) {
+            this.night = night;
+            track.setColor(night ? 0x2AFF3B30 : 0x28FFFFFF);
+            text.setColor(night ? 0xFFFF3B30 : 0xF2FFFFFF);
+            invalidate();
+        }
+
         void setBattery(int level, boolean charging) {
             this.pct = level;
             this.charging = charging;
@@ -1520,7 +1571,9 @@ public class AodActivity extends Activity implements SensorEventListener {
 
             canvas.drawArc(oval, 0, 360, false, track);
             if (pct >= 0) {
-                int color = charging ? 0xFF30D158 : (pct <= 20 ? 0xFFFFD60A : 0xEBFFFFFF);
+                int color = night
+                        ? 0xFFFF3B30
+                        : (charging ? 0xFF30D158 : (pct <= 20 ? 0xFFFFD60A : 0xEBFFFFFF));
                 progress.setColor(color);
                 float sweep = 360f * Math.max(0f, Math.min(100, pct)) / 100f;
                 canvas.drawArc(oval, -90, sweep, false, progress);
@@ -1550,32 +1603,61 @@ public class AodActivity extends Activity implements SensorEventListener {
         @Override
         protected void onDraw(Canvas canvas) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float r = Math.min(cx, cy) * 0.90f;
-            int mainColor = night ? 0xFFFF3B30 : 0xF2FFFFFF;
-            int tickDim = night ? 0x66FF3B30 : 0x55FFFFFF;
+            float r = Math.min(cx, cy) * 0.92f;
+            int mainColor = night ? 0xFFFF3B30 : 0xF5FFFFFF;
+            int tickDim = night ? 0x55FF3B30 : 0x4DFFFFFF;
             int accent = night ? 0xFFFF3B30 : 0xFFFF9F0A;
 
+            // Tick marks around dial
+            paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             for (int i = 0; i < 12; i++) {
                 double angle = Math.toRadians(i * 30 - 90);
                 boolean major = (i % 3 == 0);
-                float inner = r * (major ? 0.78f : 0.85f);
+                float inner = r * (major ? 0.84f : 0.87f);
                 float outer = r * 0.95f;
                 paint.setColor(major ? mainColor : tickDim);
-                paint.setStrokeWidth(major ? r * 0.045f : r * 0.025f);
+                paint.setStrokeWidth(major ? r * 0.040f : r * 0.022f);
                 canvas.drawLine(cx + (float) Math.cos(angle) * inner, cy + (float) Math.sin(angle) * inner,
                         cx + (float) Math.cos(angle) * outer, cy + (float) Math.sin(angle) * outer, paint);
             }
+
+            // Crisp iOS StandBy 12 / 3 / 6 / 9 numerals
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(mainColor);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(r * 0.19f);
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float numOffset = -(fm.ascent + fm.descent) / 2f;
+            float numR = r * 0.67f;
+            String[] labels = {"12", "3", "6", "9"};
+            for (int i = 0; i < 4; i++) {
+                double angle = Math.toRadians(i * 90 - 90);
+                float nx = cx + (float) Math.cos(angle) * numR;
+                float ny = cy + (float) Math.sin(angle) * numR + numOffset;
+                canvas.drawText(labels[i], nx, ny, paint);
+            }
+
+            // Distinct shorter thicker hour hand
+            paint.setStyle(Paint.Style.STROKE);
             double hAngle = Math.toRadians(((hour + minute / 60.0) * 30.0) - 90.0);
             paint.setColor(mainColor);
-            paint.setStrokeWidth(r * 0.065f);
-            canvas.drawLine(cx, cy, cx + (float) Math.cos(hAngle) * (r * 0.50f),
-                    cy + (float) Math.sin(hAngle) * (r * 0.50f), paint);
+            paint.setStrokeWidth(r * 0.072f);
+            canvas.drawLine(cx, cy, cx + (float) Math.cos(hAngle) * (r * 0.44f),
+                    cy + (float) Math.sin(hAngle) * (r * 0.44f), paint);
 
+            // Subtle dark halo behind minute hand for legibility when overlapping hour hand
             double mAngle = Math.toRadians((minute * 6.0) - 90.0);
-            paint.setStrokeWidth(r * 0.045f);
-            canvas.drawLine(cx, cy, cx + (float) Math.cos(mAngle) * (r * 0.74f),
-                    cy + (float) Math.sin(mAngle) * (r * 0.74f), paint);
+            paint.setColor(0xFF000000);
+            paint.setStrokeWidth(r * 0.068f);
+            canvas.drawLine(cx, cy, cx + (float) Math.cos(mAngle) * (r * 0.72f),
+                    cy + (float) Math.sin(mAngle) * (r * 0.72f), paint);
+
+            paint.setColor(mainColor);
+            paint.setStrokeWidth(r * 0.040f);
+            canvas.drawLine(cx, cy, cx + (float) Math.cos(mAngle) * (r * 0.72f),
+                    cy + (float) Math.sin(mAngle) * (r * 0.72f), paint);
 
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(accent);
