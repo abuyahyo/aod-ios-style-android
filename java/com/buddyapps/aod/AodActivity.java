@@ -13,6 +13,8 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.ColorMatrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -164,6 +166,9 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean covered = false;
     private boolean faceDown = false;
     private int faceDownSamples = 0;
+    private int tiltUpSamples = 0;
+    private int tiltFlatSamples = 0;
+    private boolean raisedBright = false;
     private long lastBurnInShiftSlot = -1L;
     private int batteryPct = -1;
     private boolean batteryIsCharging = false;
@@ -898,7 +903,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private FrameLayout circleButton(final boolean flash) {
         final FrameLayout wrap = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable();
+        final GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(0x22FFFFFF);
         bg.setStroke(dp(1), 0x1AFFFFFF);
@@ -909,28 +914,56 @@ public class AodActivity extends Activity implements SensorEventListener {
         glp.gravity = Gravity.CENTER;
         wrap.addView(glyph, glp);
 
+        final boolean[] triggered = new boolean[] { false };
+        final Runnable holdAction = new Runnable() {
+            @Override
+            public void run() {
+                triggered[0] = true;
+                wrap.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                wrap.animate().cancel();
+                wrap.animate().scaleX(1.06f).scaleY(1.06f).setDuration(110L)
+                        .setInterpolator(IOS_EASE)
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                wrap.animate().scaleX(1f).scaleY(1f).setDuration(150L)
+                                        .setInterpolator(IOS_EASE).start();
+                            }
+                        }).start();
+                brighten();
+                if (flash) onFlashlight();
+                else openCamera();
+            }
+        };
+
         wrap.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(90).start();
-                } else if (event.getAction() == MotionEvent.ACTION_UP
-                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                int act = event.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    triggered[0] = false;
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    v.animate().cancel();
+                    v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(120L)
+                            .setInterpolator(IOS_EASE).start();
+                    if (!flash || !torchOn) bg.setStroke(dp(2), 0x55FFFFFF);
+                    handler.removeCallbacks(holdAction);
+                    handler.postDelayed(holdAction, 280L);
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    handler.removeCallbacks(holdAction);
+                    if (!flash || !torchOn) bg.setStroke(dp(1), 0x1AFFFFFF);
+                    if (!triggered[0]) {
+                        v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(160L)
+                                .setInterpolator(IOS_EASE).start();
+                    }
+                    return true;
                 }
                 return false;
             }
         });
 
-        wrap.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                brighten();
-                if (flash) onFlashlight();
-                else openCamera();
-            }
-        });
         wrap.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(54)));
         if (flash) {
             flashlightBg = bg;
@@ -1234,6 +1267,22 @@ public class AodActivity extends Activity implements SensorEventListener {
             d.setCornerRadius(dp(26));
             d.setStroke(dp(1), night ? 0x33FF3B30 : 0x1EFFFFFF);
             statusCard.setBackground(d);
+        }
+        // True Red-Shift StandBy: monochrome deep-red hardware filter converts all icons & art
+        if (standByContent != null) {
+            if (night) {
+                ColorMatrix redShift = new ColorMatrix(new float[] {
+                        0.45f, 0.45f, 0.10f, 0f, 0f,
+                        0f,    0f,    0f,    0f, 0f,
+                        0f,    0f,    0f,    0f, 0f,
+                        0f,    0f,    0f,    1f, 0f
+                });
+                Paint redPaint = new Paint();
+                redPaint.setColorFilter(new ColorMatrixColorFilter(redShift));
+                standByContent.setLayerType(View.LAYER_TYPE_HARDWARE, redPaint);
+            } else {
+                standByContent.setLayerType(View.LAYER_TYPE_NONE, null);
+            }
         }
     }
 
@@ -1720,7 +1769,34 @@ public class AodActivity extends Activity implements SensorEventListener {
                     if (faceDown) { faceDown = false; applyCover(); }
                 }
             }
-            if (AodService.isMotionToWakeEnabled(this)) {
+            if (AodService.isMotionToWakeEnabled(this) && !covered && !faceDown && magnitude > 0.1f) {
+                float cosAngle = Math.max(-1f, Math.min(1f, event.values[2] / magnitude));
+                float tiltDeg = (float) Math.toDegrees(Math.acos(cosAngle));
+                boolean stableGravity = Math.abs(magnitude - SensorManager.GRAVITY_EARTH) < 2.0f;
+
+                if (stableGravity && tiltDeg > 28f && tiltDeg < 115f) {
+                    tiltUpSamples++;
+                    tiltFlatSamples = 0;
+                    if (tiltUpSamples >= 2 && !raisedBright && !brightened) {
+                        raisedBright = true;
+                        brightened = true;
+                        animateBrightness(BRIGHT, 500L);
+                        applyWallpaperMood(true);
+                        handler.removeCallbacks(dimAgain);
+                        handler.postDelayed(dimAgain, 7000L);
+                    }
+                } else if (stableGravity && tiltDeg < 16f) {
+                    tiltFlatSamples++;
+                    tiltUpSamples = 0;
+                    if (tiltFlatSamples >= 4 && raisedBright) {
+                        raisedBright = false;
+                        brightened = false;
+                        handler.removeCallbacks(dimAgain);
+                        animateBrightness(getAodBrightness(), 650L);
+                        applyWallpaperMood(false);
+                    }
+                }
+
                 if (Math.abs(magnitude - SensorManager.GRAVITY_EARTH) > 1.2f) pickupMotionSamples++;
                 else pickupMotionSamples = 0;
                 long now = System.currentTimeMillis();
@@ -1760,18 +1836,32 @@ public class AodActivity extends Activity implements SensorEventListener {
     private void applyCover() {
         if (covered || faceDown) {
             brightened = false;
+            raisedBright = false;
             if (torchOn) setTorch(false);
-            if (portraitContent != null) portraitContent.setAlpha(0f);
-            if (standByContent != null) standByContent.setAlpha(0f);
+            handler.removeCallbacks(dimAgain);
+            handler.removeCallbacks(tick);
+            if (portraitContent != null) {
+                portraitContent.animate().cancel();
+                portraitContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).start();
+            }
+            if (standByContent != null) {
+                standByContent.animate().cancel();
+                standByContent.animate().alpha(0f).setDuration(200L).setInterpolator(IOS_EASE).start();
+            }
             if (root != null) root.setBackgroundColor(Color.BLACK);
             setBrightness(0f);
-            handler.removeCallbacks(tick);
         } else {
-            if (portraitContent != null) portraitContent.setAlpha(1f);
-            if (standByContent != null) standByContent.setAlpha(1f);
             boolean showWall = !isStandBy && AodService.isShowWallpaper(this);
             if (root != null) root.setBackgroundColor(showWall ? Color.TRANSPARENT : Color.BLACK);
-            setBrightness(DIM);
+            if (portraitContent != null) {
+                portraitContent.animate().cancel();
+                portraitContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).start();
+            }
+            if (standByContent != null) {
+                standByContent.animate().cancel();
+                standByContent.animate().alpha(1f).setDuration(280L).setInterpolator(IOS_EASE).start();
+            }
+            setBrightness(getAodBrightness());
             updateClocksAndWidgets();
             handler.removeCallbacks(tick);
             handler.postDelayed(tick, nextTickDelay());
@@ -1780,6 +1870,14 @@ public class AodActivity extends Activity implements SensorEventListener {
                 wakeOnPickup();
             }
         }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (covered || faceDown) {
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -1840,6 +1938,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         covered = false;
         faceDown = false;
         faceDownSamples = 0;
+        tiltUpSamples = 0;
+        tiltFlatSamples = 0;
+        raisedBright = false;
         pickupWakePending = false;
         pickupMotionSamples = 0;
         handler.removeCallbacks(tick);
