@@ -37,6 +37,7 @@ jobs:
           path: build/app.apk
 
       - name: Publish APK to Latest Release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
