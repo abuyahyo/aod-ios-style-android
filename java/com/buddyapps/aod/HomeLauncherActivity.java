@@ -135,11 +135,29 @@ public class HomeLauncherActivity extends Activity {
             if (Intent.ACTION_BATTERY_CHANGED.equals(act)) {
                 readBattery(intent);
                 updateWidgets();
-            } else {
-                reloadAppsAndBuild();
             }
         }
     };
+
+    private final BroadcastReceiver appsReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            // Drop cached icons of the changed package so updated icons show
+            if (intent.getData() != null) {
+                String prefix = intent.getData().getSchemeSpecificPart() + "/";
+                for (String key : iconCache.snapshot().keySet()) {
+                    if (key.startsWith(prefix)) iconCache.remove(key);
+                }
+            }
+            reloadAppsAndBuild();
+        }
+    };
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(appsReceiver); } catch (Exception ignored) {}
+        super.onDestroy();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -157,6 +175,14 @@ public class HomeLauncherActivity extends Activity {
         }
 
         buildUi();
+        // Stays registered while paused, so installs/removals are not missed
+        IntentFilter pf = new IntentFilter();
+        pf.addAction(Intent.ACTION_PACKAGE_ADDED);
+        pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        pf.addDataScheme("package");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(appsReceiver, pf, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(appsReceiver, pf);
         reloadAppsAndBuild();
         updateWidgets();
     }
@@ -1267,14 +1293,6 @@ public class HomeLauncherActivity extends Activity {
         f.addAction(Intent.ACTION_BATTERY_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgReceiver, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(pkgReceiver, f);
-
-        IntentFilter pf = new IntentFilter();
-        pf.addAction(Intent.ACTION_PACKAGE_ADDED);
-        pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
-        pf.addDataScheme("package");
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pkgReceiver, pf, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(pkgReceiver, pf);
 
         updateWidgets();
 
