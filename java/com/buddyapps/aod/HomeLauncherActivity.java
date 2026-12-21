@@ -6,29 +6,23 @@ import android.animation.ValueAnimator;
 import android.app.AlarmManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Shader;
 import android.graphics.RenderEffect;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -75,27 +69,19 @@ import java.util.Locale;
  */
 public class HomeLauncherActivity extends Activity {
 
-    private static final PathInterpolator IOS_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
-    private static final String PREFS = "ios_launcher_prefs";
-    private static final String KEY_DOCK = "pinned_dock_pkgs";
-    private static final String KEY_ORDER = "custom_app_order";
+    static final PathInterpolator IOS_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    static final String PREFS = "ios_launcher_prefs";
+    static final String KEY_DOCK = "pinned_dock_pkgs";
+    static final String KEY_ORDER = "custom_app_order";
     private static final int COLS = 4;
     private static final int FIRST_PAGE_ITEMS = 20; // 5 rows of 4 below widgets
     private static final int OTHER_PAGE_ITEMS = 20; // 5 rows of 4
 
     public static volatile long lastUnlockAt = 0L;
 
-    private static class AppEntry {
-        String label;
-        String pkg;
-        String cls;
-        Drawable icon;
-        boolean isSystem;
-    }
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
+        private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<AppEntry> allApps = new ArrayList<AppEntry>();
-    private final List<AppEntry> dockApps = new ArrayList<AppEntry>();
+    final List<AppEntry> dockApps = new ArrayList<AppEntry>();
     private final List<AppEntry> gridApps = new ArrayList<AppEntry>();
 
     private FrameLayout root;
@@ -649,25 +635,6 @@ public class HomeLauncherActivity extends Activity {
         }
     }
 
-    /** Draws adaptive icons as a full square, so the squircle clip shapes them. */
-    private Drawable fillSquare(Drawable d) {
-        if (Build.VERSION.SDK_INT < 26
-                || !(d instanceof android.graphics.drawable.AdaptiveIconDrawable)) return d;
-        android.graphics.drawable.AdaptiveIconDrawable a =
-                (android.graphics.drawable.AdaptiveIconDrawable) d;
-        int size = dp(60);
-        int extra = size / 4; // adaptive layers are 1.5x the visible area
-        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
-                size, size, android.graphics.Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas c = new android.graphics.Canvas(bmp);
-        for (Drawable layer : new Drawable[] { a.getBackground(), a.getForeground() }) {
-            if (layer == null) continue;
-            layer.setBounds(-extra, -extra, size + extra, size + extra);
-            layer.draw(c);
-        }
-        return new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
-    }
-
     private void reloadAppsAndBuild() {
         PackageManager pm = getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN, null);
@@ -689,7 +656,7 @@ public class HomeLauncherActivity extends Activity {
             String iconKey = pkg + "/" + e.cls;
             Drawable cached = iconCache.get(iconKey);
             if (cached == null) {
-                cached = fillSquare(ri.loadIcon(pm));
+                cached = AppStore.fillSquare(this, ri.loadIcon(pm));
                 if (cached != null) iconCache.put(iconKey, cached);
             }
             e.icon = cached;
@@ -697,7 +664,7 @@ public class HomeLauncherActivity extends Activity {
             allApps.add(e);
         }
 
-        final List<String> savedOrder = getSavedOrderPkgs();
+        final List<String> savedOrder = AppStore.getSavedOrderPkgs(this);
         Collections.sort(allApps, new Comparator<AppEntry>() {
             @Override
             public int compare(AppEntry a, AppEntry b) {
@@ -715,38 +682,7 @@ public class HomeLauncherActivity extends Activity {
         renderDock();
     }
 
-    private List<String> getSavedDockPkgs() {
-        List<String> out = new ArrayList<String>();
-        String raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_DOCK, "");
-        if (!TextUtils.isEmpty(raw)) {
-            for (String p : raw.split(",")) {
-                if (!TextUtils.isEmpty(p)) out.add(p);
-            }
-        }
-        return out;
-    }
-
-    private void saveDockPkgs(List<String> pkgs) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < pkgs.size(); i++) {
-            if (i > 0) sb.append(",");
-            sb.append(pkgs.get(i));
-        }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_DOCK, sb.toString()).apply();
-    }
-
-    private List<String> getSavedOrderPkgs() {
-        List<String> out = new ArrayList<String>();
-        String raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_ORDER, "");
-        if (!TextUtils.isEmpty(raw)) {
-            for (String p : raw.split(",")) {
-                if (!TextUtils.isEmpty(p)) out.add(p);
-            }
-        }
-        return out;
-    }
-
-    private void saveCurrentOrder() {
+                private void saveCurrentOrder() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < allApps.size(); i++) {
             if (i > 0) sb.append(",");
@@ -755,7 +691,7 @@ public class HomeLauncherActivity extends Activity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_ORDER, sb.toString()).apply();
     }
 
-    private void enterEditMode(AppEntry initial) {
+    void enterEditMode(AppEntry initial) {
         editMode = true;
         selectedForSwap = initial;
         if (doneEditPill != null) {
@@ -831,8 +767,8 @@ public class HomeLauncherActivity extends Activity {
         }
     }
 
-    private void togglePinDock(AppEntry app) {
-        List<String> saved = getSavedDockPkgs();
+    void togglePinDock(AppEntry app) {
+        List<String> saved = AppStore.getSavedDockPkgs(this);
         if (saved.isEmpty()) {
             for (AppEntry d : dockApps) saved.add(d.pkg);
         }
@@ -842,7 +778,7 @@ public class HomeLauncherActivity extends Activity {
             if (saved.size() >= 4) saved.remove(saved.size() - 1);
             saved.add(app.pkg);
         }
-        saveDockPkgs(saved);
+        AppStore.saveDockPkgs(this, saved);
         pickDockApps();
         renderPages();
         renderDock();
@@ -851,7 +787,7 @@ public class HomeLauncherActivity extends Activity {
     private void pickDockApps() {
         dockApps.clear();
         gridApps.clear();
-        List<String> saved = getSavedDockPkgs();
+        List<String> saved = AppStore.getSavedDockPkgs(this);
         List<AppEntry> picked = new ArrayList<AppEntry>();
         for (String sp : saved) {
             if (picked.size() >= 4) break;
@@ -1121,7 +1057,7 @@ public class HomeLauncherActivity extends Activity {
                     return true;
                 }
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                showAppMenu(app);
+                AppMenu.show(HomeLauncherActivity.this, app);
                 return true;
             }
         });
@@ -1129,120 +1065,7 @@ public class HomeLauncherActivity extends Activity {
         return tile;
     }
 
-    private void showAppMenu(final AppEntry app) {
-        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
-        LinearLayout sheet = new LinearLayout(this);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF51C1C1E);
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), 0x26FFFFFF);
-        sheet.setBackground(bg);
-
-        // Header: icon + app name
-        LinearLayout hdr = new LinearLayout(this);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.setPadding(dp(18), dp(14), dp(18), dp(12));
-        ImageView hiv = new ImageView(this);
-        hiv.setImageDrawable(app.icon);
-        hiv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        clipSquircle(hiv, dp(8));
-        hdr.addView(hiv, new LinearLayout.LayoutParams(dp(30), dp(30)));
-        TextView htv = new TextView(this);
-        htv.setText(app.label);
-        htv.setTextColor(0xFFF2F2F7);
-        htv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        htv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        htv.setPadding(dp(12), 0, 0, 0);
-        htv.setMaxLines(1);
-        htv.setEllipsize(TextUtils.TruncateAt.END);
-        hdr.addView(htv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        sheet.addView(hdr);
-
-        addMenuDivider(sheet);
-        addMenuRow(sheet, "Открыть", 0xFFF2F2F7, new Runnable() {
-            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); launchApp(app); }
-        });
-        addMenuDivider(sheet);
-        addMenuRow(sheet, "Изменить порядок", 0xFF0A84FF, new Runnable() {
-            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); enterEditMode(app); }
-        });
-        addMenuDivider(sheet);
-        boolean inDock = dockApps.contains(app);
-        addMenuRow(sheet, inDock ? "Убрать из Дока" : "Закрепить в Доке", 0xFFF2F2F7, new Runnable() {
-            @Override public void run() { if (dlgRef[0] != null) dlgRef[0].dismiss(); togglePinDock(app); }
-        });
-        addMenuDivider(sheet);
-        addMenuRow(sheet, "О приложении", 0xFFF2F2F7, new Runnable() {
-            @Override public void run() {
-                if (dlgRef[0] != null) dlgRef[0].dismiss();
-                try {
-                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    i.setData(Uri.parse("package:" + app.pkg));
-                    startActivity(i);
-                } catch (Exception ignored) {}
-            }
-        });
-        if (!app.isSystem) {
-            addMenuDivider(sheet);
-            addMenuRow(sheet, "Удалить", 0xFFFF453A, new Runnable() {
-                @Override public void run() {
-                    if (dlgRef[0] != null) dlgRef[0].dismiss();
-                    try {
-                        Intent i = new Intent(Intent.ACTION_DELETE);
-                        i.setData(Uri.parse("package:" + app.pkg));
-                        startActivity(i);
-                    } catch (Exception ignored) {}
-                }
-            });
-        }
-
-        android.app.Dialog dlg = new android.app.Dialog(this);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dlg.setContentView(sheet);
-        dlgRef[0] = dlg;
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            dlg.getWindow().setDimAmount(0.55f);
-        }
-        dlg.show();
-        if (dlg.getWindow() != null) {
-            int w = Math.min(dp(270), getResources().getDisplayMetrics().widthPixels - dp(64));
-            dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        sheet.setAlpha(0f);
-        sheet.setScaleX(0.88f);
-        sheet.setScaleY(0.88f);
-        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(220L).setInterpolator(IOS_EASE).withLayer().start();
-    }
-
-    private void addMenuDivider(LinearLayout parent) {
-        View line = new View(this);
-        line.setBackgroundColor(0x1EFFFFFF);
-        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f))));
-    }
-
-    private void addMenuRow(LinearLayout parent, String label, int color, final Runnable action) {
-        TextView row = new TextView(this);
-        row.setText(label);
-        row.setTextColor(color);
-        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        row.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        row.setPadding(dp(18), dp(14), dp(18), dp(14));
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                action.run();
-            }
-        });
-        parent.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
-    private void launchAppFromView(AppEntry app, View anchor) {
+                private void launchAppFromView(AppEntry app, View anchor) {
         long now = System.currentTimeMillis();
         if (now - lastAppLaunchMs < 300L) return;
         lastAppLaunchMs = now;
@@ -1268,7 +1091,7 @@ public class HomeLauncherActivity extends Activity {
         }
     }
 
-    private void launchApp(AppEntry app) {
+    void launchApp(AppEntry app) {
         try {
             Intent i = new Intent(Intent.ACTION_MAIN);
             i.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -1337,7 +1160,7 @@ public class HomeLauncherActivity extends Activity {
                 .start();
     }
 
-    private void clipSquircle(View v, final int radiusPx) {
+    void clipSquircle(View v, final int radiusPx) {
         v.setClipToOutline(true);
         v.setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -1345,6 +1168,10 @@ public class HomeLauncherActivity extends Activity {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
             }
         });
+    }
+
+    int dp(float v) {
+        return Ui.dp(this, v);
     }
 
     private GradientDrawable glassCardBg(int color) {
@@ -1355,12 +1182,7 @@ public class HomeLauncherActivity extends Activity {
         return d;
     }
 
-    private int dp(float v) {
-        return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
-    }
-
-    @Override
+        @Override
     protected void onResume() {
         super.onResume();
         IntentFilter f = new IntentFilter();
