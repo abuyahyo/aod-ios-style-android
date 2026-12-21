@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.ActivityOptions;
 import android.animation.ValueAnimator;
 import android.app.AlarmManager;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -650,6 +649,25 @@ public class HomeLauncherActivity extends Activity {
         }
     }
 
+    /** Draws adaptive icons as a full square, so the squircle clip shapes them. */
+    private Drawable fillSquare(Drawable d) {
+        if (Build.VERSION.SDK_INT < 26
+                || !(d instanceof android.graphics.drawable.AdaptiveIconDrawable)) return d;
+        android.graphics.drawable.AdaptiveIconDrawable a =
+                (android.graphics.drawable.AdaptiveIconDrawable) d;
+        int size = dp(60);
+        int extra = size / 4; // adaptive layers are 1.5x the visible area
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+        for (Drawable layer : new Drawable[] { a.getBackground(), a.getForeground() }) {
+            if (layer == null) continue;
+            layer.setBounds(-extra, -extra, size + extra, size + extra);
+            layer.draw(c);
+        }
+        return new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
+    }
+
     private void reloadAppsAndBuild() {
         PackageManager pm = getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN, null);
@@ -671,7 +689,7 @@ public class HomeLauncherActivity extends Activity {
             String iconKey = pkg + "/" + e.cls;
             Drawable cached = iconCache.get(iconKey);
             if (cached == null) {
-                cached = ri.loadIcon(pm);
+                cached = fillSquare(ri.loadIcon(pm));
                 if (cached != null) iconCache.put(iconKey, cached);
             }
             e.icon = cached;
@@ -922,6 +940,7 @@ public class HomeLauncherActivity extends Activity {
 
         if (currentPage >= pageCount) currentPage = pageCount - 1;
         updateDots();
+        updateWidgets();
     }
 
     private void renderDock() {
@@ -1111,7 +1130,7 @@ public class HomeLauncherActivity extends Activity {
     }
 
     private void showAppMenu(final AppEntry app) {
-        final AlertDialog[] dlgRef = new AlertDialog[1];
+        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
@@ -1179,7 +1198,9 @@ public class HomeLauncherActivity extends Activity {
             });
         }
 
-        AlertDialog dlg = new AlertDialog.Builder(this).setView(sheet).create();
+        android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(sheet);
         dlgRef[0] = dlg;
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
