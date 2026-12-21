@@ -36,6 +36,7 @@ import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.util.LruCache;
 import android.util.TypedValue;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -123,6 +124,7 @@ public class HomeLauncherActivity extends Activity {
     private boolean batteryCharging = false;
     private boolean firstLaunch = true;
     private boolean editMode = false;
+    private long lastDragFlipMs = 0L;
     private AppEntry selectedForSwap = null;
     private TextView doneEditPill;
     private long lastAppLaunchMs = 0L;
@@ -761,6 +763,33 @@ public class HomeLauncherActivity extends Activity {
         renderPages();
     }
 
+    private void moveApp(AppEntry dragged, AppEntry target) {
+        int from = allApps.indexOf(dragged);
+        int to = allApps.indexOf(target);
+        if (from < 0 || to < 0 || from == to) return;
+        allApps.add(to, allApps.remove(from));
+        selectedForSwap = null;
+        saveCurrentOrder();
+        pickDockApps();
+        renderPages();
+        renderDock();
+    }
+
+    private void flipPageAtEdge(View v, float localX) {
+        long now = System.currentTimeMillis();
+        if (now - lastDragFlipMs < 700L) return;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        float x = loc[0] + localX;
+        int w = pager.getWidth();
+        int next = currentPage;
+        if (x < dp(36)) next--;
+        else if (x > w - dp(36)) next++;
+        if (next == currentPage || next < 0 || next >= pageCount) return;
+        lastDragFlipMs = now;
+        animateToPage(next, w);
+    }
+
     private void handleEditTap(AppEntry tapped) {
         if (selectedForSwap == null) {
             selectedForSwap = tapped;
@@ -1004,6 +1033,25 @@ public class HomeLauncherActivity extends Activity {
             }
         });
 
+        if (showLabel) {
+            tile.setOnDragListener(new View.OnDragListener() {
+                @Override
+                public boolean onDrag(View v, DragEvent ev) {
+                    if (!(ev.getLocalState() instanceof AppEntry)) return false;
+                    if (ev.getAction() == DragEvent.ACTION_DRAG_LOCATION) {
+                        flipPageAtEdge(v, ev.getX());
+                    } else if (ev.getAction() == DragEvent.ACTION_DROP) {
+                        final AppEntry dragged = (AppEntry) ev.getLocalState();
+                        // Rebuild after the drag dispatch has finished
+                        v.post(new Runnable() {
+                            @Override public void run() { moveApp(dragged, app); }
+                        });
+                    }
+                    return true;
+                }
+            });
+        }
+
         if (editMode && showLabel) {
             if (selectedForSwap == app) {
                 tile.setScaleX(1.12f);
@@ -1048,6 +1096,11 @@ public class HomeLauncherActivity extends Activity {
         tile.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                if (editMode && showLabel) {
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    v.startDragAndDrop(null, new View.DragShadowBuilder(v), app, 0);
+                    return true;
+                }
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 showAppMenu(app);
                 return true;
