@@ -1,6 +1,6 @@
-# iOS-Style AOD, StandBy & Home Launcher for Android
+# iOS-Style AOD & StandBy for Android
 
-Lightweight, root-free Android app built to mirror **iOS Always-On Display (AOD)**, **StandBy mode**, and an optional **iOS-style Home Launcher** — focusing on fluid motion, calm behavior, and stock-OS feel.
+Lightweight, root-free Android app built to mirror **iOS Always-On Display (AOD)** and **StandBy mode** — focusing on fluid motion, calm behavior, and stock-OS feel.
 
 Built in **100% pure Java 8** (`minSdk 26`, `targetSdk 36`) with **zero Gradle, zero AndroidX, and zero third-party dependencies**.
 
@@ -31,15 +31,6 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 - **Horizontal widgets**: Calendar card with `MiniMonthView` and Status card with vector glyphs & battery ring.
 - **True Red-Shift Night Mode**: hardware-layer monochrome deep-red `ColorMatrixColorFilter` converts clocks, icons, and album art in pitch darkness.
 
-### Integrated iOS Home Launcher (Optional)
-- Protects `AodService` from aggressive OEM background killing when set as default `HOME` via `СИСТЕМА → iOS Лаунчер (Домой)`.
-- **Unlock-to-Home cascade animation** (`scale 1.06 → 1.0`, `340ms`, GPU `.withLayer()`).
-- **Top glass widgets** (Date/Calendar + Battery/Alarm) and **dense 4-column squircle app grid** (20 apps on page 1).
-- **120Hz fluidity**: custom `IOS_EASE` `ValueAnimator` page snapping, GPU `.withLayer()` transitions, and icon bloom launch (`ActivityOptions.makeScaleUpAnimation`).
-- **Spotlight Search**: swipe down anywhere or tap `Поиск` for live app search over an API 31+ `RenderEffect` blurred backdrop.
-- **Customizable frosted Dock**: pin/unpin up to 4 apps persistently from the dark iOS Context Menu.
-- **Persistent Jiggle Edit Mode**: long-press any app → *Изменить порядок* to swap apps across pages and save automatically.
-
 ### Smart Protections (Always Active, Zero UI Clutter)
 - **Pocket & Face-Down True Auto-Off**: `200ms` fade to pure black + full touch blocking via `dispatchTouchEvent`.
 - **Raise-to-Bright tilt glance**: accelerometer tilt detection (`28°–115°`) smoothly brightens when picked up and dims when placed flat.
@@ -49,7 +40,6 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 ## Permissions Used
 - **Notification Access (`NotificationListenerService`)**: renders notifications and Now Playing media controls.
 - **Accessibility Service (optional)**: calibrates clock alignment on the system Lock Screen without root.
-- **`QUERY_ALL_PACKAGES`**: lists launchable apps inside the optional Home Launcher.
 - **Camera / Flashlight**: powers the bottom-left Lock Screen torch shortcut.
 - **Foreground Service**: keeps AOD monitoring responsive.
 

@@ -430,32 +430,6 @@ public class MainActivity extends Activity {
         sectionHeader(column, "СИСТЕМА");
         final LinearLayout diagCard = createCard(column);
 
-        addValueRow(diagCard, "iOS Лаунчер (Домой)", "Выбрать",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                        new android.app.AlertDialog.Builder(MainActivity.this)
-                                .setTitle("iOS Лаунчер")
-                                .setMessage("Установите приложение как главный экран по умолчанию: MagicOS не будет выгружать AOD, а после разблокировки откроется iOS рабочий стол с плавной анимацией.")
-                                .setPositiveButton("Выбрать по умолчанию", new android.content.DialogInterface.OnClickListener() {
-                                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                                        try {
-                                            startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
-                                        } catch (Exception e) {
-                                            startActivity(new Intent(MainActivity.this, HomeLauncherActivity.class));
-                                        }
-                                    }
-                                })
-                                .setNeutralButton("Открыть сейчас", new android.content.DialogInterface.OnClickListener() {
-                                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                                        startActivity(new Intent(MainActivity.this, HomeLauncherActivity.class));
-                                    }
-                                })
-                                .setNegativeButton("Отмена", null)
-                                .show();
-                    }
-                });
-        addDivider(diagCard);
         a11yValue = addValueRow(diagCard, "Accessibility Service", "Выкл",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openAccessibilitySettings(); }
