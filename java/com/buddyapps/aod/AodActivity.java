@@ -2080,8 +2080,6 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
         });
         brightnessAnimator.start();
-    });
-        animator.start();
     }
 
     private void updateClocksAndWidgets() {
