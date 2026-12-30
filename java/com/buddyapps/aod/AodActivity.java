@@ -90,6 +90,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout root;
+    private ValueAnimator brightnessAnimator;
 
     // Portrait UI
     private LinearLayout portraitContent;
@@ -167,6 +168,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     private MiniMonthView miniMonthView;
 
     private LinearLayout statusCard;
+    private LinearLayout standByAltCard;
+    private boolean standByRightAlt = false;
     private TextView statusHeader;
     private TextView statusBattery;
     private TextView statusAlarm;
@@ -596,6 +599,19 @@ public class AodActivity extends Activity implements SensorEventListener {
         toastPillBadge.setText(initial);
         toastPillTitle.setText(title);
         toastPillBody.setText(body);
+        boolean nightToast = isStandBy && isNightMode && AodService.isNightModeEnabled(this);
+        GradientDrawable tBg = new GradientDrawable();
+        tBg.setColor(nightToast ? 0xE8160000 : 0xE81C1C1E);
+        tBg.setCornerRadius(dp(24));
+        tBg.setStroke(dp(1), nightToast ? 0x44FF3B30 : 0x26FFFFFF);
+        toastPill.setBackground(tBg);
+        GradientDrawable bBg = new GradientDrawable();
+        bBg.setShape(GradientDrawable.OVAL);
+        bBg.setColor(nightToast ? 0xFFFF3B30 : 0xFF0A84FF);
+        toastPillBadge.setBackground(bBg);
+        toastPillBadge.setTextColor(nightToast ? 0xFF1A0000 : 0xFFFFFFFF);
+        toastPillTitle.setTextColor(nightToast ? 0xFFFF3B30 : 0xFFF2F2F7);
+        toastPillBody.setTextColor(nightToast ? 0xB3FF3B30 : 0xB3EBEBF5);
         toastPill.setVisibility(View.VISIBLE);
         toastPill.setAlpha(0f);
         toastPill.setScaleX(0.84f);
@@ -902,6 +918,21 @@ public class AodActivity extends Activity implements SensorEventListener {
                     }
                     int botPad = Math.max(dp(14), botInset + dp(8));
                     v.setPadding(dp(22), topPad, dp(22), botPad);
+                    int pillTop = Math.max(dp(24), topInset + dp(10));
+                    if (chargingPill != null && chargingPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) chargingPill.getLayoutParams();
+                        if (cp.topMargin != pillTop) {
+                            cp.topMargin = pillTop;
+                            chargingPill.setLayoutParams(cp);
+                        }
+                    }
+                    if (toastPill != null && toastPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                        FrameLayout.LayoutParams tp = (FrameLayout.LayoutParams) toastPill.getLayoutParams();
+                        if (tp.topMargin != pillTop) {
+                            tp.topMargin = pillTop;
+                            toastPill.setLayoutParams(tp);
+                        }
+                    }
                 }
                 return insets;
             }
@@ -933,7 +964,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitClock.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         portraitClock.setFontFeatureSettings("tnum");
         portraitClock.setLetterSpacing(-0.04f);
-        portraitClock.setScaleY(1.06f);
         portraitClock.setIncludeFontPadding(false);
         portraitClock.setGravity(Gravity.CENTER);
         portraitClock.setShadowLayer(12f, 0f, 2f, 0x55000000);
@@ -1395,6 +1425,32 @@ public class AodActivity extends Activity implements SensorEventListener {
         rightColumn.addView(statusCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        standByAltCard = new LinearLayout(this);
+        standByAltCard.setOrientation(LinearLayout.VERTICAL);
+        standByAltCard.setGravity(Gravity.CENTER_VERTICAL);
+        standByAltCard.setPadding(dp(22), dp(14), dp(22), dp(14));
+        standByAltCard.setBackground(glassBackground(0x1CFFFFFF, 26, true));
+        standByAltCard.setVisibility(View.GONE);
+        rightColumn.addView(standByAltCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        statusCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                toggleStandByRightCard();
+                brighten();
+            }
+        });
+        standByAltCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                toggleStandByRightCard();
+                brighten();
+            }
+        });
+
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         rightLp.leftMargin = dp(14);
@@ -1409,6 +1465,142 @@ public class AodActivity extends Activity implements SensorEventListener {
         if (analogClock != null) analogClock.setVisibility(standByClockStyle == 1 ? View.VISIBLE : View.GONE);
         if (wideClockBox != null) wideClockBox.setVisibility(standByClockStyle == 2 ? View.VISIBLE : View.GONE);
         updateStandByDots();
+    }
+
+    private void toggleStandByRightCard() {
+        if (statusCard == null || standByAltCard == null) return;
+        standByRightAlt = !standByRightAlt;
+        if (standByRightAlt) renderStandByAltCard();
+        final View inView = standByRightAlt ? standByAltCard : statusCard;
+        final View outView = standByRightAlt ? statusCard : standByAltCard;
+        inView.setVisibility(View.VISIBLE);
+        inView.setAlpha(0f);
+        inView.setScaleX(0.96f);
+        inView.setScaleY(0.96f);
+        inView.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(240L).setInterpolator(IOS_EASE).start();
+        outView.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                .setDuration(180L).setInterpolator(IOS_EASE)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        outView.setVisibility(View.GONE);
+                        outView.setAlpha(1f);
+                        outView.setScaleX(1f);
+                        outView.setScaleY(1f);
+                    }
+                }).start();
+    }
+
+    private void renderStandByAltCard() {
+        if (standByAltCard == null) return;
+        standByAltCard.removeAllViews();
+        boolean night = isNightMode && AodService.isNightModeEnabled(this);
+        int mainColor = night ? 0xFFFF3B30 : 0xF2FFFFFF;
+        int subColor = night ? 0xCCFF3B30 : 0xB3FFFFFF;
+        int dimColor = night ? 0x99FF3B30 : 0x8CFFFFFF;
+
+        NotifService.MediaInfo m = AodService.isShowMediaCard(this) ? NotifService.media : null;
+        if (m != null) {
+            TextView hdr = new TextView(this);
+            hdr.setText("СЕЙЧАС ИГРАЕТ · СТАТУС ↻");
+            hdr.setTextColor(dimColor);
+            hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            hdr.setLetterSpacing(0.08f);
+            standByAltCard.addView(hdr);
+
+            TextView title = new TextView(this);
+            title.setText(m.title);
+            title.setTextColor(mainColor);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setMaxLines(1);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tLp.topMargin = dp(4);
+            standByAltCard.addView(title, tLp);
+
+            if (!TextUtils.isEmpty(m.artist)) {
+                TextView artist = new TextView(this);
+                artist.setText(m.artist);
+                artist.setTextColor(subColor);
+                artist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                artist.setMaxLines(1);
+                artist.setEllipsize(TextUtils.TruncateAt.END);
+                standByAltCard.addView(artist);
+            }
+
+            LinearLayout controls = new LinearLayout(this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            controls.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.topMargin = dp(8);
+            controls.addView(mediaGlyphButton(MediaGlyphView.PREV, new Runnable() {
+                @Override public void run() { NotifService.skipPrev(); handler.postDelayed(new Runnable() { @Override public void run() { renderStandByAltCard(); } }, 250); }
+            }));
+            controls.addView(mediaGlyphButton(m.playing ? MediaGlyphView.PAUSE : MediaGlyphView.PLAY, new Runnable() {
+                @Override public void run() { NotifService.togglePlayPause(); handler.postDelayed(new Runnable() { @Override public void run() { renderStandByAltCard(); } }, 250); }
+            }));
+            controls.addView(mediaGlyphButton(MediaGlyphView.NEXT, new Runnable() {
+                @Override public void run() { NotifService.skipNext(); handler.postDelayed(new Runnable() { @Override public void run() { renderStandByAltCard(); } }, 250); }
+            }));
+            standByAltCard.addView(controls, cLp);
+            return;
+        }
+
+        List<NotifService.Item> list = AodService.isShowNotifications(this) ? NotifService.items : null;
+        if (list != null && !list.isEmpty()) {
+            NotifService.Item item = list.get(0);
+            boolean showContent = AodService.isNotificationContentVisible(this) && !item.isPrivate;
+            TextView hdr = new TextView(this);
+            hdr.setText((TextUtils.isEmpty(item.app) ? "УВЕДОМЛЕНИЕ" : item.app.toUpperCase(Locale.getDefault())) + " · СТАТУС ↻");
+            hdr.setTextColor(dimColor);
+            hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            hdr.setLetterSpacing(0.08f);
+            standByAltCard.addView(hdr);
+
+            TextView title = new TextView(this);
+            title.setText(showContent && !TextUtils.isEmpty(item.title) ? item.title : (TextUtils.isEmpty(item.app) ? "Новое уведомление" : item.app));
+            title.setTextColor(mainColor);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setMaxLines(1);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tLp.topMargin = dp(4);
+            standByAltCard.addView(title, tLp);
+
+            TextView body = new TextView(this);
+            body.setText(showContent && !TextUtils.isEmpty(item.text) ? item.text : (item.isPrivate ? "Скрытое содержимое" : "Нажмите, чтобы вернуться"));
+            body.setTextColor(subColor);
+            body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            body.setMaxLines(2);
+            body.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.topMargin = dp(2);
+            standByAltCard.addView(body, bLp);
+            return;
+        }
+
+        TextView hdr = new TextView(this);
+        hdr.setText("МЕДИА И УВЕДОМЛЕНИЯ · СТАТУС ↻");
+        hdr.setTextColor(dimColor);
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        hdr.setLetterSpacing(0.08f);
+        standByAltCard.addView(hdr);
+
+        TextView empty = new TextView(this);
+        empty.setText("Нет активных событий");
+        empty.setTextColor(subColor);
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        eLp.topMargin = dp(6);
+        standByAltCard.addView(empty, eLp);
     }
 
     private void applyNightColors(boolean night) {
@@ -1451,11 +1643,19 @@ public class AodActivity extends Activity implements SensorEventListener {
             d.setStroke(dp(1), night ? 0x33FF3B30 : 0x1EFFFFFF);
             statusCard.setBackground(d);
         }
+        if (standByAltCard != null) {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(cardColor);
+            d.setCornerRadius(dp(26));
+            d.setStroke(dp(1), night ? 0x33FF3B30 : 0x1EFFFFFF);
+            standByAltCard.setBackground(d);
+            if (standByRightAlt) renderStandByAltCard();
+        }
         // True Red-Shift StandBy: monochrome deep-red hardware filter converts all icons & art
         if (standByContent != null) {
             if (night) {
                 ColorMatrix redShift = new ColorMatrix(new float[] {
-                        0.45f, 0.45f, 0.10f, 0f, 0f,
+                        0.85f, 0.15f, 0.0f, 0f, 0f,
                         0f,    0f,    0f,    0f, 0f,
                         0f,    0f,    0f,    0f, 0f,
                         0f,    0f,    0f,    1f, 0f
@@ -1587,28 +1787,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         return wrap;
     }
 
-    private TextView mediaButton(String label, final Runnable action) {
-        TextView btn = new TextView(this);
-        btn.setText(label);
-        btn.setTextColor(0xF2FFFFFF);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(8), dp(6), dp(8), dp(6));
-        btn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                brighten();
-                action.run();
-                handler.postDelayed(new Runnable() {
-                    @Override public void run() { renderMediaCard(); }
-                }, 250);
-            }
-        });
-        return btn;
-    }
-
     private void renderNotifications() {
         renderMediaCard();
+        if (standByRightAlt) renderStandByAltCard();
         if (notifBox == null) return;
         notifBox.removeAllViews();
 
@@ -1663,12 +1844,12 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
         if (!notifStackExpanded && list.size() > 1) {
             View stackRim = new View(this);
-            stackRim.setBackground(glassBackground(0x18FFFFFF, 14, true));
+            stackRim.setBackground(glassBackground(0x14FFFFFF, 14, true));
             LinearLayout.LayoutParams rimLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
-            rimLp.leftMargin = dp(16);
-            rimLp.rightMargin = dp(16);
-            rimLp.topMargin = -dp(2);
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+            rimLp.leftMargin = dp(14);
+            rimLp.rightMargin = dp(14);
+            rimLp.topMargin = -dp(5);
             stackRim.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1804,11 +1985,8 @@ public class AodActivity extends Activity implements SensorEventListener {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    try {
-                        item.contentIntent.send();
-                        dismiss();
-                    } catch (PendingIntent.CanceledException ignored) {
-                    }
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    openNotificationIntent(item.contentIntent);
                 }
             });
         }
@@ -1882,17 +2060,27 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void animateBrightness(float target, long duration) {
+        if (brightnessAnimator != null) {
+            brightnessAnimator.cancel();
+            brightnessAnimator = null;
+        }
         float start = getWindow().getAttributes().screenBrightness;
         if (start < 0f) start = DIM;
-        ValueAnimator animator = ValueAnimator.ofFloat(start, target);
-        animator.setDuration(duration);
-        animator.setInterpolator(IOS_EASE);
-        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        if (Math.abs(start - target) < 0.002f) {
+            setBrightness(target);
+            return;
+        }
+        brightnessAnimator = ValueAnimator.ofFloat(start, target);
+        brightnessAnimator.setDuration(duration);
+        brightnessAnimator.setInterpolator(IOS_EASE);
+        brightnessAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator a) {
                 setBrightness((Float) a.getAnimatedValue());
             }
         });
+        brightnessAnimator.start();
+    });
         animator.start();
     }
 
@@ -1929,7 +2117,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
         if (miniMonthView != null) miniMonthView.refresh();
 
-        applyLockScreenCustomization();
         updateAlarmDisplays();
         updateBatteryDisplays();
     }
@@ -2136,6 +2323,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
 
         evaluateMode();
+        applyLockScreenCustomization();
         updateClocksAndWidgets();
         renderNotifications();
 
@@ -2167,6 +2355,10 @@ public class AodActivity extends Activity implements SensorEventListener {
         pickupWakePending = false;
         pickupMotionSamples = 0;
         handler.removeCallbacks(tick);
+        if (brightnessAnimator != null) {
+            brightnessAnimator.cancel();
+            brightnessAnimator = null;
+        }
         handler.removeCallbacks(dimAgain);
         handler.removeCallbacks(hideChargingPill);
         handler.removeCallbacks(hideToastPill);
@@ -2245,6 +2437,33 @@ public class AodActivity extends Activity implements SensorEventListener {
         } catch (Exception e) {
             Toast.makeText(this, "Камера не открылась", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void openNotificationIntent(final PendingIntent pi) {
+        if (pi == null) return;
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) {
+                km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                    @Override
+                    public void onDismissSucceeded() {
+                        try { pi.send(); } catch (PendingIntent.CanceledException ignored) {}
+                        dismiss();
+                    }
+                    @Override
+                    public void onDismissCancelled() {
+                        restoreAfterCancel();
+                    }
+                    @Override
+                    public void onDismissError() {
+                        restoreAfterCancel();
+                    }
+                });
+                return;
+            }
+        } catch (Exception ignored) {}
+        try { pi.send(); } catch (PendingIntent.CanceledException ignored) {}
+        dismiss();
     }
 
     private void restoreAfterCancel() {
