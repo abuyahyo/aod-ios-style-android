@@ -82,7 +82,9 @@ public class AodDreamService extends DreamService implements SensorEventListener
         metaView.setTextSize(18);
         metaView.setGravity(Gravity.CENTER);
         metaView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        metaView.setPadding(0, dp(8), 0, 0);
+        metaView.setFontFeatureSettings("tnum");
+        metaView.setLetterSpacing(0.03f);
+        metaView.setPadding(0, dp(12), 0, 0);
         content.addView(metaView, matchWrap());
 
         root.addView(content, new FrameLayout.LayoutParams(
@@ -99,6 +101,7 @@ public class AodDreamService extends DreamService implements SensorEventListener
         super.onDreamingStarted();
         if (sensorManager != null && lightSensor != null && AodService.isNightModeEnabled(this))
             sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
+        applyPalette();
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
@@ -125,9 +128,27 @@ public class AodDreamService extends DreamService implements SensorEventListener
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     private void applyPalette() {
-        clockView.setTextColor(isNightRed ? 0xFFD9261C : 0xF2FFFFFF);
-        dateView.setTextColor(isNightRed ? 0xB3D9261C : 0xBFFFFFFF);
-        metaView.setTextColor(isNightRed ? 0x99D9261C : 0xA6FFFFFF);
+        int f = Math.max(0, Math.min(3, AodService.getClockFont(this)));
+        int sz = Math.max(0, Math.min(2, AodService.getClockSizePreset(this)));
+        Typeface tf = (f == 0 && sz >= 1) ? Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                : f == 1 ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                : f == 2 ? Typeface.create("sans-serif-light", Typeface.NORMAL)
+                : f == 3 ? Typeface.create("serif", Typeface.BOLD)
+                : Typeface.create("sans-serif", Typeface.BOLD);
+        clockView.setTypeface(tf);
+        clockView.setTextSize(sz == 0 ? 96 : (sz == 1 ? 112 : 126));
+
+        int c = Math.max(0, Math.min(3, AodService.getClockColor(this)));
+        int baseCol = c == 1 ? 0xFFAAD8FF : c == 2 ? 0xFFFFD678 : c == 3 ? 0xFFFF7B72 : 0xFFF2F2F7;
+        int d = Math.max(0, Math.min(2, AodService.getDimLevel(this)));
+        float dimAlpha = isNightRed ? 0.90f : (d == 0 ? 0.58f : d == 2 ? 1.0f : 0.85f);
+
+        clockView.setTextColor(isNightRed ? 0xFFD9261C : baseCol);
+        dateView.setTextColor(isNightRed ? 0xB3D9261C : ((baseCol & 0x00FFFFFF) | 0xBF000000));
+        metaView.setTextColor(isNightRed ? 0x99D9261C : ((baseCol & 0x00FFFFFF) | 0xA6000000));
+
+        content.setAlpha(dimAlpha);
+        metaView.setVisibility(AodService.isShowWidgets(this) ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     private void updateContent() {
