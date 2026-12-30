@@ -34,6 +34,11 @@ import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
 
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -81,6 +86,9 @@ public class MainActivity extends Activity {
     private TextView previewClock;
     private TextView previewDate;
     private View previewWidgets;
+    private TextView previewBatChip;
+    private TextView previewCalChip;
+    private TextView[] presetChips = new TextView[3];
     private TextView lowBatteryValue;
     private IosSwitch blurSwitch;
     private IosSwitch adaptiveDimSwitch;
@@ -267,8 +275,6 @@ public class MainActivity extends Activity {
         previewClock.setText("13:05");
         previewClock.setTextColor(0xFFF2F2F7);
         previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
-        previewClock.setScaleX(0.80f);
-        previewClock.setScaleY(1.20f);
         previewClock.setFontFeatureSettings("tnum");
         previewClock.setIncludeFontPadding(false);
         previewClock.setGravity(Gravity.CENTER);
@@ -288,6 +294,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i > 0) clp.leftMargin = dp(6);
+            if (i == 1) previewBatChip = ch;
+            if (i == 2) previewCalChip = ch;
             pw.addView(ch, clp);
         }
         previewWidgets = pw;
@@ -304,11 +312,14 @@ public class MainActivity extends Activity {
         // Focus / Profile quick preset strip
         LinearLayout presetRow = new LinearLayout(this);
         presetRow.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow.addView(makePresetChip("Обычный", 0), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        presetChips[0] = makePresetChip("Обычный", 0);
+        presetChips[1] = makePresetChip("Работа", 1);
+        presetChips[2] = makePresetChip("Сон", 2);
+        presetRow.addView(presetChips[0], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Space sp1 = new Space(this); presetRow.addView(sp1, new LinearLayout.LayoutParams(dp(6), 1));
-        presetRow.addView(makePresetChip("Работа", 1), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        presetRow.addView(presetChips[1], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Space sp2 = new Space(this); presetRow.addView(sp2, new LinearLayout.LayoutParams(dp(6), 1));
-        presetRow.addView(makePresetChip("Сон", 2), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        presetRow.addView(presetChips[2], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prLp.bottomMargin = dp(10);
@@ -425,6 +436,66 @@ public class MainActivity extends Activity {
                                 !AodService.isAutoAdaptEnabled(MainActivity.this));
                     }
                 });
+
+        // Sensors, Protection & Schedule section (uses existing fields & pickers)
+        sectionHeader(column, "ДАТЧИКИ И РАСПИСАНИЕ");
+        LinearLayout smartCard = createCard(column);
+
+        pocketSwitch = addSwitchRow(smartCard, "Режим в кармане",
+                "Гасить экран, если датчик приближения закрыт", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setPocketModeEnabled(MainActivity.this,
+                                !AodService.isPocketModeEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(smartCard);
+        faceDownSwitch = addSwitchRow(smartCard, "Экраном вниз",
+                "Выключать AOD, когда телефон лежит вниз экраном", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setFaceDownOffEnabled(MainActivity.this,
+                                !AodService.isFaceDownOffEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(smartCard);
+        motionWakeSwitch = addSwitchRow(smartCard, "Пробуждение поднятием",
+                "Плавно подсвечивать часы при наклоне телефона", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setMotionToWakeEnabled(MainActivity.this,
+                                !AodService.isMotionToWakeEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(smartCard);
+        burnInSwitch = addSwitchRow(smartCard, "Защита от выгорания OLED",
+                "Незаметный сдвиг часов каждую минуту", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setBurnInProtectionEnabled(MainActivity.this,
+                                !AodService.isBurnInProtectionEnabled(MainActivity.this));
+                    }
+                });
+        addDivider(smartCard);
+        lowBatteryValue = addValueRow(smartCard, "Отключать при заряде", "15%",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseLowBattery(); }
+                });
+        addDivider(smartCard);
+        sleepScheduleSwitch = addSwitchRow(smartCard, "Расписание сна",
+                "Не включать AOD в выбранные часы", 0xFF34C759,
+                new Runnable() {
+                    @Override public void run() {
+                        AodService.setSleepScheduleEnabled(MainActivity.this,
+                                !AodService.isSleepScheduleEnabled(MainActivity.this));
+                    }
+                });
+        sleepTimeDiv = addDivider(smartCard);
+        sleepTimeValue = addValueRow(smartCard, "Время сна", "22:00 – 07:00",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { chooseSleepStart(); }
+                });
+        sleepTimeRow = (View) sleepTimeValue.getParent();
 
         // Single clean System card (no unused ADB clutter)
         sectionHeader(column, "СИСТЕМА");
@@ -1087,10 +1158,36 @@ public class MainActivity extends Activity {
             showWidgetsSwitch.setChecked(AodService.isShowWidgets(this), true);
         }
 
-        // Update Live Mini-Preview
+        // Update Live Mini-Preview (real time, date, battery, font, size, color, dim)
         if (previewClock != null) {
+            Locale loc = Locale.getDefault();
+            Date now = Calendar.getInstance().getTime();
+            boolean h24 = DateFormat.is24HourFormat(this);
+            previewClock.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", loc).format(now));
+            if (previewDate != null) {
+                String ds = new SimpleDateFormat("EEEE, d MMMM", loc).format(now);
+                if (ds.length() > 1) ds = Character.toUpperCase(ds.charAt(0)) + ds.substring(1);
+                previewDate.setText(ds);
+            }
+            if (previewCalChip != null) {
+                String m = new SimpleDateFormat("MMM", loc).format(now).replace(".", "").toUpperCase(loc);
+                if (m.length() > 3) m = m.substring(0, 3);
+                previewCalChip.setText(m + " " + new SimpleDateFormat("d", loc).format(now));
+            }
+            if (previewBatChip != null) {
+                try {
+                    Intent bs = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                    if (bs != null) {
+                        int lvl = bs.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                        int sc = bs.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                        if (lvl >= 0 && sc > 0) previewBatChip.setText(Math.round(lvl * 100f / sc) + "%");
+                    }
+                } catch (Exception ignored) {}
+            }
             int f = Math.max(0, Math.min(3, AodService.getClockFont(this)));
-            Typeface tf = f == 1 ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            int sz = Math.max(0, Math.min(2, AodService.getClockSizePreset(this)));
+            Typeface tf = (f == 0 && sz >= 1) ? Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                    : f == 1 ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     : f == 2 ? Typeface.create("sans-serif-light", Typeface.NORMAL)
                     : f == 3 ? Typeface.create("serif", Typeface.BOLD)
                     : Typeface.create("sans-serif", Typeface.BOLD);
@@ -1098,9 +1195,24 @@ public class MainActivity extends Activity {
             int col = c == 1 ? 0xFFAAD8FF : c == 2 ? 0xFFFFD678 : c == 3 ? 0xFFFF7B72 : 0xFFF2F2F7;
             int d = Math.max(0, Math.min(2, AodService.getDimLevel(this)));
             previewClock.setTypeface(tf);
+            previewClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, sz == 0 ? 46 : (sz == 1 ? 54 : 62));
             previewClock.setTextColor(col);
             previewClock.setAlpha(d == 0 ? 0.58f : d == 2 ? 1.0f : 0.80f);
             if (previewDate != null) previewDate.setTextColor((col & 0x00FFFFFF) | 0xB3000000);
+
+            boolean wOn = AodService.isShowWidgets(this);
+            int activePreset = -1;
+            if (f == 0 && c == 0 && d == 1 && wOn) activePreset = 0;
+            else if (f == 1 && c == 1 && d == 2 && wOn) activePreset = 1;
+            else if (f == 2 && c == 3 && d == 0 && !wOn) activePreset = 2;
+            for (int i = 0; i < 3; i++) {
+                if (presetChips[i] == null) continue;
+                boolean isAct = (i == activePreset);
+                GradientDrawable pBg = rounded(isAct ? 0x330A84FF : 0xFF1C1C1E, 14);
+                if (isAct) pBg.setStroke(dp(1), 0xFF0A84FF);
+                presetChips[i].setBackground(pBg);
+                presetChips[i].setTextColor(isAct ? 0xFFFFFFFF : 0xCCFFFFFF);
+            }
         }
         if (previewWidgets != null) {
             previewWidgets.setVisibility(AodService.isShowWidgets(this) ? View.VISIBLE : View.GONE);
@@ -1117,6 +1229,21 @@ public class MainActivity extends Activity {
         notifSwitch.setChecked(AodService.isShowNotifications(this), true);
         notifContentSwitch.setChecked(AodService.isNotificationContentVisible(this), true);
         nightModeSwitch.setChecked(AodService.isNightModeEnabled(this), true);
+        if (pocketSwitch != null) pocketSwitch.setChecked(AodService.isPocketModeEnabled(this), true);
+        if (faceDownSwitch != null) faceDownSwitch.setChecked(AodService.isFaceDownOffEnabled(this), true);
+        if (motionWakeSwitch != null) motionWakeSwitch.setChecked(AodService.isMotionToWakeEnabled(this), true);
+        if (burnInSwitch != null) burnInSwitch.setChecked(AodService.isBurnInProtectionEnabled(this), true);
+        if (lowBatteryValue != null) {
+            int lb = AodService.getLowBatteryThreshold(this);
+            lowBatteryValue.setText(lb <= 0 ? "Выкл" : lb + "%");
+        }
+        boolean sleepOn = AodService.isSleepScheduleEnabled(this);
+        if (sleepScheduleSwitch != null) sleepScheduleSwitch.setChecked(sleepOn, true);
+        if (sleepTimeRow != null) sleepTimeRow.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
+        if (sleepTimeDiv != null) sleepTimeDiv.setVisibility(sleepOn ? View.VISIBLE : View.GONE);
+        if (sleepTimeValue != null) {
+            sleepTimeValue.setText(formatMinute(AodService.getSleepStartMinute(this)) + " – " + formatMinute(AodService.getSleepEndMinute(this)));
+        }
 
 
 
