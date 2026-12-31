@@ -2080,6 +2080,8 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
         });
         brightnessAnimator.start();
+    }
+
     private void updateClocksAndWidgets() {
         Locale locale = Locale.getDefault();
         Date now = Calendar.getInstance().getTime();
