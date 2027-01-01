@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         column.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Экран блокировки и режим ожидания как на iOS");
+        subtitle.setText("Экран блокировки и StandBy в стиле MagicOS");
         subtitle.setTextColor(0xFF8E8E93);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         subtitle.setPadding(dp(4), dp(2), dp(4), dp(18));
@@ -234,7 +234,9 @@ public class MainActivity extends Activity {
         pvPortrait.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                startActivity(new Intent(MainActivity.this, AodActivity.class));
+                Intent intent = new Intent(MainActivity.this, AodActivity.class);
+                intent.putExtra(AodActivity.EXTRA_PREVIEW, true);
+                startActivity(intent);
             }
         });
         TextView pvStandBy = makeActionPill("Режим StandBy", 0xFF1C1C1E, 0xFF0A84FF);
@@ -242,6 +244,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 Intent intent = new Intent(MainActivity.this, AodActivity.class);
+                intent.putExtra(AodActivity.EXTRA_PREVIEW, true);
                 intent.putExtra("preview_standby", true);
                 startActivity(intent);
             }
@@ -256,7 +259,7 @@ public class MainActivity extends Activity {
         column.addView(previewBar, pbLp);
 
         // Lock Screen customizer section
-        sectionHeader(column, "ЭКРАН БЛОКИРОВКИ");
+        sectionHeader(column, "ЭКРАН БЛОКИРОВКИ").setVisibility(View.GONE);
 
         // Live Mini-Preview Card
         LinearLayout miniPreview = new LinearLayout(this);
@@ -309,6 +312,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mpLp.bottomMargin = dp(8);
         column.addView(miniPreview, mpLp);
+        miniPreview.setVisibility(View.GONE);
 
         // Focus / Profile quick preset strip
         LinearLayout presetRow = new LinearLayout(this);
@@ -325,6 +329,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prLp.bottomMargin = dp(10);
         column.addView(presetRow, prLp);
+        presetRow.setVisibility(View.GONE);
 
         LinearLayout lockCard = createCard(column);
 
@@ -356,6 +361,7 @@ public class MainActivity extends Activity {
                                 !AodService.isShowWidgets(MainActivity.this));
                     }
                 });
+        lockCard.setVisibility(View.GONE);
 
         // Display & Appearance section
         sectionHeader(column, "ЭКРАН И ВНЕШНИЙ ВИД");

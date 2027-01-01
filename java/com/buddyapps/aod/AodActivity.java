@@ -34,7 +34,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.TextUtils;
@@ -80,6 +79,8 @@ import java.util.Locale;
  *    + calendar & status widgets, with hysteresis-protected red night mode.
  */
 public class AodActivity extends Activity implements SensorEventListener {
+
+    static final String EXTRA_PREVIEW = "preview";
 
     public static volatile boolean showing = false;
     public static volatile long lastDismiss = 0L;
@@ -187,6 +188,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean requestedLandscape = false;
     private boolean isNightMode = false;
     private boolean ambientDark = false;
+    private boolean previewMode = false;
     private boolean forceStandByPreview = false;
     private int standByClockStyle = 0; // 0 = Stacked, 1 = Analog, 2 = Wide
     private int standByLayoutBucket = -1;
@@ -255,8 +257,6 @@ public class AodActivity extends Activity implements SensorEventListener {
                 dismiss();
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 if (onScreen) dismiss();
-            } else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)) {
-                checkBatterySaver();
             } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
                 updateBatteryFromIntent(intent);
                 evaluateMode();
@@ -285,7 +285,6 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
             updateClocksAndWidgets();
             burnInShift();
-            checkBatterySaver();
             handler.postDelayed(this, nextTickDelay());
         }
     };
@@ -303,6 +302,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        previewMode = getIntent().getBooleanExtra(EXTRA_PREVIEW, false);
+        Diag.log(this, "AOD activity created; preview=" + previewMode);
         forceStandByPreview = getIntent().getBooleanExtra("preview_standby", false);
         standByClockStyle = AodService.getStandByStyle(this);
 
@@ -653,8 +654,6 @@ public class AodActivity extends Activity implements SensorEventListener {
                 portraitClock.animate().cancel();
                 portraitClock.animate()
                         .alpha(bright ? 1f : 0.74f)
-                        .scaleX(bright ? 1.015f : 1f)
-                        .scaleY(bright ? 1.015f : 1f)
                         .setInterpolator(IOS_EASE)
                         .setDuration(dur).start();
             }
@@ -779,52 +778,27 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
     }
 
-    private void applyLockScreenCustomization() {
-        int fontIdx = AodService.getClockFont(this);
-        Typeface clockTf;
-        switch (fontIdx) {
-            case 1: clockTf = Typeface.create("sans-serif-medium", Typeface.NORMAL); break;
-            case 2: clockTf = Typeface.create("sans-serif-light", Typeface.NORMAL); break;
-            case 3: clockTf = Typeface.create("serif", Typeface.BOLD); break;
-            default: clockTf = Typeface.create("sans-serif", Typeface.BOLD); break;
-        }
-        int colorIdx = AodService.getClockColor(this);
-        int clockColor;
-        switch (colorIdx) {
-            case 1: clockColor = 0xFFAAD8FF; break; // Ледяной
-            case 2: clockColor = 0xFFFFD678; break; // Золотой
-            case 3: clockColor = 0xFFFF7B72; break; // Коралл
-            default: clockColor = 0xFFF2F2F7; break; // Белый
-        }
+    private void applyMagicOsClockStyle() {
+        Typeface clockTf = Typeface.create("sans-serif", Typeface.NORMAL);
         if (portraitClock != null) {
-            int sz = AodService.getClockSizePreset(this);
-            if (fontIdx == 0 && sz >= 1) {
-                // Native tall condensed typeface (zero fake scaleX/scaleY distortion or collision!)
-                portraitClock.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-            } else {
-                portraitClock.setTypeface(clockTf);
-            }
-            portraitClock.setTextColor(clockColor);
+            portraitClock.setTypeface(clockTf);
+            portraitClock.setTextColor(0xFFF2F2F7);
             portraitClock.setScaleX(1f);
             portraitClock.setScaleY(1f);
-            if (sz == 0) {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 88);
-            } else if (sz == 1) {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 106);
+            portraitClock.setLetterSpacing(0f);
+            float heightRatio = AodService.getDetectedClockHeightRatio(this);
+            if (heightRatio >= 0.06f && heightRatio <= 0.35f) {
+                float textHeight = getResources().getDisplayMetrics().heightPixels * heightRatio;
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, textHeight);
             } else {
-                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 122);
+                portraitClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 78);
             }
         }
-        if (portraitDate != null) {
-            portraitDate.setTextColor((clockColor & 0x00FFFFFF) | 0xD9000000);
-        }
+        if (portraitDate != null) portraitDate.setTextColor(0xD9FFFFFF);
         if (standByHour != null) standByHour.setTypeface(clockTf);
         if (standByMin != null) standByMin.setTypeface(clockTf);
         if (standByClockWide != null) standByClockWide.setTypeface(clockTf);
-
-        if (portraitWidgetsRow != null) {
-            portraitWidgetsRow.setVisibility(AodService.isShowWidgets(this) ? View.VISIBLE : View.GONE);
-        }
+        if (portraitWidgetsRow != null) portraitWidgetsRow.setVisibility(View.GONE);
         applyWallpaperBlur();
     }
 
@@ -1141,7 +1115,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         shortLp.rightMargin = dp(24);
         shortLp.bottomMargin = dp(18);
         portraitContent.addView(shortcuts, shortLp);
-        applyLockScreenCustomization();
+        applyMagicOsClockStyle();
 
         // Subtle iOS Home Indicator bar
         View homeBar = new View(this);
@@ -2152,14 +2126,6 @@ public class AodActivity extends Activity implements SensorEventListener {
                 .start();
     }
 
-    private void checkBatterySaver() {
-        try {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && pm.isPowerSaveMode()) dismiss();
-        } catch (Exception ignored) {
-        }
-    }
-
     private void pulseOnNotification() {
         if (covered || faceDown) return;
         boolean entering = !brightened;
@@ -2446,7 +2412,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         filter.addAction(Intent.ACTION_BATTERY_CHANGED);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
-        filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, filter);
 
@@ -2474,7 +2439,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
 
         evaluateMode();
-        applyLockScreenCustomization();
+        applyMagicOsClockStyle();
         if (root != null) root.requestApplyInsets();
         updateClocksAndWidgets();
         renderNotifications();
@@ -2683,8 +2648,9 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void dismiss() {
+        Diag.log(this, "AOD dismissed; preview=" + previewMode);
         lastDismiss = System.currentTimeMillis();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) finishAndRemoveTask();
+        if (!previewMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) finishAndRemoveTask();
         else finish();
         overridePendingTransition(0, 0);
     }

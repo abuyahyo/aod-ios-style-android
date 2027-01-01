@@ -1,6 +1,6 @@
-# iOS-Style AOD & StandBy for Android
+# MagicOS-Aligned AOD & StandBy for Android
 
-Lightweight, root-free Android app built to mirror **iOS Always-On Display (AOD)** and **StandBy mode** — focusing on fluid motion, calm behavior, and stock-OS feel.
+Lightweight, root-free Android app focused on a MagicOS-aligned Always-On Display, flexible StandBy mode, fluid motion, and calm system-like behavior.
 
 Built in **100% pure Java 8** (`minSdk 26`, `targetSdk 36`) with **zero Gradle, zero AndroidX, and zero third-party dependencies**.
 
@@ -16,8 +16,8 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 
 ### Always-On Display (Portrait)
 - **Lock Screen ↔ AOD smooth dimming** (`900ms` fade) with a neutral OLED black scrim.
-- **Undistorted typography** (`sans-serif-condensed` Bold) with Lock Screen customizer (font, color, size preset, widgets, Focus presets: `Обычный / Работа / Сон`).
-- **Inline Lock Screen widgets**: alarm pill, battery ring, mini date chip.
+- **MagicOS-aligned default clock**: system sans-serif typography with no in-app font, color, or size picker; optional Accessibility detection uses the system clock metrics.
+- **MagicOS-style lock screen content**: date, clock, notifications, media, and shortcuts without the iOS widget strip.
 - **One-Screen Unlock**: swipe up triggers `KeyguardManager.requestDismissKeyguard()` with a `160ms` zoom-fade straight to unlock/home.
 - **Double-Tap-to-Dim**: double-tap while awake to fade smoothly back to deep AOD (`280ms`).
 - **Dynamic Island Toast Banner**: compact notification pill slides down on new notifications, lingers `3.5s`, and tucks back up.
@@ -46,6 +46,7 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 ## Non-Root Notes
 - No root is required (safe for banking apps and Play Integrity).
 - On Honor MagicOS, disable the built-in system AOD once in system settings to avoid overlapping AOD layers.
+- MagicOS AOD appearance is controlled by the system theme. This app uses the system default style and detected clock metrics, but cannot guarantee pixel-identical rendering across MagicOS versions.
 - For reliable background launch, open **Settings → Search → App launch → AOD**, turn off **Manage automatically**, and enable **Auto-launch**, **Secondary launch**, and **Run in background**. Also keep AOD unlocked in Recents and allow unrestricted battery use.
 - StandBy uses the activity's landscape mode when charging; the optional system DreamService depends on whether MagicOS exposes third-party screen savers on the device.
 - The UI applies display-cutout and system-bar insets in both portrait and landscape, including gesture navigation.
