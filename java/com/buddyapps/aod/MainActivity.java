@@ -919,7 +919,10 @@ public class MainActivity extends Activity {
                 .setTitle("Работа в фоне")
                 .setMessage("1. Нажмите «Открыть»\n"
                         + "2. Выберите «Не ограничивать» / «Разрешить»\n"
-                        + "3. На Honor/MagicOS также разрешите автозапуск в «Батарея → Запуск приложений»")
+                        + "3. MagicOS: Настройки → Поиск → App launch → AOD.\n"
+                        + "   Отключите Manage automatically и включите Auto-launch,\n"
+                        + "   Secondary launch и Run in background.\n"
+                        + "4. Закрепите AOD в недавних приложениях.")
                 .setPositiveButton("Открыть", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -932,6 +935,14 @@ public class MainActivity extends Activity {
                         }
                         try {
                             startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (Exception ignored) {}
+                    }
+                })
+                .setNeutralButton("Сведения о приложении", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
                         } catch (Exception ignored) {}
                     }
                 })

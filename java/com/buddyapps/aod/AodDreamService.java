@@ -10,12 +10,15 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.dreams.DreamService;
 import android.text.format.DateFormat;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -90,6 +93,28 @@ public class AodDreamService extends DreamService implements SensorEventListener
         root.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        root.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(android.view.View v, WindowInsets insets) {
+                int top = insets.getSystemWindowInsetTop();
+                int bottom = insets.getSystemWindowInsetBottom();
+                int left = insets.getSystemWindowInsetLeft();
+                int right = insets.getSystemWindowInsetRight();
+                if (Build.VERSION.SDK_INT >= 28) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    if (cutout != null) {
+                        top = Math.max(top, cutout.getSafeInsetTop());
+                        bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                        left = Math.max(left, cutout.getSafeInsetLeft());
+                        right = Math.max(right, cutout.getSafeInsetRight());
+                    }
+                }
+                content.setPadding(dp(28) + left, dp(24) + top,
+                        dp(28) + right, dp(24) + bottom);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
 
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);

@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.Display;
 
 import java.util.Calendar;
@@ -180,6 +181,11 @@ public class AodService extends Service {
 
     private void onScreenOff() {
         if (!isEnabled(this)) return;
+        if (!Settings.canDrawOverlays(this)) {
+            cancelPendingLaunch();
+            setLastError("Разрешите показ поверх других окон");
+            return;
+        }
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null && pm.isPowerSaveMode()) return;
         if (isSleepTime(this)) return;
@@ -203,6 +209,10 @@ public class AodService extends Service {
 
     private void launchAod(final int attempt) {
         if (AodActivity.showing || isCallInProgress(this)) return;
+        if (!Settings.canDrawOverlays(this)) {
+            setLastError("Разрешите показ поверх других окон");
+            return;
+        }
         Intent intent = new Intent(this, AodActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION
@@ -217,6 +227,7 @@ public class AodService extends Service {
             }
         } catch (Exception e) {
             Diag.log(this, "ошибка открытия: " + e);
+            setLastError(e.getClass().getSimpleName());
         }
         handler.postDelayed(new Runnable() {
             @Override

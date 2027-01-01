@@ -45,6 +45,7 @@ import android.app.WallpaperColors;
 import android.app.WallpaperManager;
 import android.view.DisplayCutout;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -185,6 +186,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean isNightMode = false;
     private boolean forceStandByPreview = false;
     private int standByClockStyle = 0; // 0 = Stacked, 1 = Analog, 2 = Wide
+    private int standByLayoutBucket = -1;
+    private boolean standByCompact = false;
 
     private boolean brightened = false;
     private boolean onScreen = false;
@@ -303,8 +306,10 @@ public class AodActivity extends Activity implements SensorEventListener {
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                 | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        setRequestedOrientation(forceStandByPreview
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         getWindow().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -361,16 +366,21 @@ public class AodActivity extends Activity implements SensorEventListener {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         boolean landscape = (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE);
-        if (landscape != isLandscape) {
-            isLandscape = landscape;
-            evaluateMode();
-        }
+        if (landscape != isLandscape) isLandscape = landscape;
+        evaluateMode();
+        hideSystemBars();
+        updateStandByLayout();
+        if (root != null) root.requestApplyInsets();
     }
 
     private void evaluateMode() {
         boolean standByAllowed = AodService.isStandByEnabled(this);
         boolean shouldBeStandBy = forceStandByPreview || (standByAllowed && isCharging && isLandscape);
-        if (shouldBeStandBy != requestedLandscape) {
+        int orientation = getResources().getConfiguration().orientation;
+        boolean wrongOrientation = shouldBeStandBy
+                ? orientation != Configuration.ORIENTATION_LANDSCAPE
+                : orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (shouldBeStandBy != requestedLandscape || wrongOrientation) {
             requestedLandscape = shouldBeStandBy;
             setRequestedOrientation(shouldBeStandBy
                     ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -424,6 +434,14 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        }
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -431,6 +449,15 @@ public class AodActivity extends Activity implements SensorEventListener {
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemBars();
+            if (root != null) root.requestApplyInsets();
+        }
     }
 
     private float lastPreferredHz = -1f;
@@ -465,6 +492,119 @@ public class AodActivity extends Activity implements SensorEventListener {
     private int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 getResources().getDisplayMetrics());
+    }
+
+    private void applySafeInsets(WindowInsets insets) {
+        if (insets == null) return;
+        updateStandByLayout();
+        int top = insets.getSystemWindowInsetTop();
+        int bottom = insets.getSystemWindowInsetBottom();
+        int left = insets.getSystemWindowInsetLeft();
+        int right = insets.getSystemWindowInsetRight();
+        if (Build.VERSION.SDK_INT >= 28) {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            if (cutout != null) {
+                top = Math.max(top, cutout.getSafeInsetTop());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                right = Math.max(right, cutout.getSafeInsetRight());
+            }
+        }
+
+        if (portraitContent != null) {
+            int topPad = Math.max(dp(44), top + dp(14));
+            if (AodService.isAutoAdaptEnabled(this) && !isLandscape) {
+                float ratio = AodService.getDetectedClockTopRatio(this);
+                if (ratio >= 0.04f && ratio <= 0.45f) {
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    int calibratedTop = (int) (screenH * ratio) - dp(42);
+                    topPad = Math.max(top + dp(10), calibratedTop);
+                }
+            }
+            portraitContent.setPadding(
+                    Math.max(dp(22), left + dp(16)), topPad,
+                    Math.max(dp(22), right + dp(16)),
+                    Math.max(dp(14), bottom + dp(8)));
+        }
+        if (standByContent != null) {
+            int baseX = standByCompact ? dp(16) : dp(28);
+            int baseY = standByCompact ? dp(12) : dp(20);
+            standByContent.setPadding(
+                    Math.max(baseX, left + dp(20)),
+                    Math.max(baseY, top + dp(12)),
+                    Math.max(baseX, right + dp(20)),
+                    Math.max(baseY, bottom + dp(12)));
+        }
+
+        int pillTop = Math.max(dp(24), top + dp(10));
+        updatePillMargins(chargingPill, pillTop, left, right);
+        updatePillMargins(toastPill, pillTop, left, right);
+    }
+
+    private void updatePillMargins(View pill, int top, int left, int right) {
+        if (pill == null || !(pill.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) pill.getLayoutParams();
+        int defaultMargin = pill == toastPill ? dp(24) : 0;
+        int newLeft = defaultMargin + left;
+        int newRight = defaultMargin + right;
+        if (params.topMargin != top || params.leftMargin != newLeft || params.rightMargin != newRight) {
+            params.topMargin = top;
+            params.leftMargin = newLeft;
+            params.rightMargin = newRight;
+            pill.setLayoutParams(params);
+        }
+    }
+
+    private void updateStandByLayout() {
+        if (standByContent == null) return;
+        boolean landscape = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        float density = getResources().getDisplayMetrics().density;
+        int widthDp = (int) (getResources().getDisplayMetrics().widthPixels / density);
+        int heightDp = (int) (getResources().getDisplayMetrics().heightPixels / density);
+        int bucket = landscape && (widthDp < 700 || heightDp < 400) ? 1 : 0;
+        if (bucket == standByLayoutBucket) return;
+        standByLayoutBucket = bucket;
+        standByCompact = bucket == 1;
+
+        if (standByHour != null) standByHour.setTextSize(TypedValue.COMPLEX_UNIT_SP, standByCompact ? 72 : 92);
+        if (standByMin != null) standByMin.setTextSize(TypedValue.COMPLEX_UNIT_SP, standByCompact ? 72 : 92);
+        if (standByClockWide != null) standByClockWide.setTextSize(TypedValue.COMPLEX_UNIT_SP, standByCompact ? 72 : 90);
+        if (standByClockWideSec != null) standByClockWideSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, standByCompact ? 16 : 18);
+        if (analogClock != null && analogClock.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) analogClock.getLayoutParams();
+            int size = standByCompact ? dp(190) : dp(260);
+            if (params.width != size || params.height != size) {
+                params.width = size;
+                params.height = size;
+                analogClock.setLayoutParams(params);
+            }
+        }
+        if (miniMonthView != null && miniMonthView.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) miniMonthView.getLayoutParams();
+            int width = standByCompact ? dp(108) : dp(146);
+            int height = standByCompact ? dp(88) : dp(120);
+            if (params.width != width || params.height != height) {
+                params.width = width;
+                params.height = height;
+                miniMonthView.setLayoutParams(params);
+            }
+        }
+        if (calCard != null) {
+            int horizontal = standByCompact ? dp(14) : dp(24);
+            int vertical = standByCompact ? dp(10) : dp(14);
+            calCard.setPadding(horizontal, vertical, standByCompact ? dp(12) : dp(20), vertical);
+        }
+        if (statusCard != null) {
+            int padding = standByCompact ? dp(14) : dp(24);
+            int vertical = standByCompact ? dp(10) : dp(14);
+            statusCard.setPadding(padding, vertical, padding, vertical);
+        }
+        if (standByAltCard != null) {
+            int padding = standByCompact ? dp(14) : dp(22);
+            int vertical = standByCompact ? dp(10) : dp(14);
+            standByAltCard.setPadding(padding, vertical, padding, vertical);
+        }
     }
 
     private void addWallpaper(FrameLayout parent) {
@@ -691,8 +831,17 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         buildPortraitUi();
         buildStandByUi();
+        updateStandByLayout();
 
         setContentView(root);
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                applySafeInsets(insets);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
         root.setAlpha(0f);
         root.post(new Runnable() {
             @Override
@@ -896,47 +1045,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         portraitContent.setOrientation(LinearLayout.VERTICAL);
         portraitContent.setGravity(Gravity.CENTER_HORIZONTAL);
         portraitContent.setPadding(dp(22), dp(52), dp(22), dp(14));
-        portraitContent.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override
-            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                if (AodService.isAutoAdaptEnabled(AodActivity.this)) {
-                    int topInset = insets.getSystemWindowInsetTop();
-                    int botInset = insets.getSystemWindowInsetBottom();
-                    if (Build.VERSION.SDK_INT >= 28) {
-                        DisplayCutout cutout = insets.getDisplayCutout();
-                        if (cutout != null) {
-                            topInset = Math.max(topInset, cutout.getSafeInsetTop());
-                        }
-                    }
-                    int topPad = Math.max(dp(44), topInset + dp(14));
-                    float ratio = AodService.getDetectedClockTopRatio(AodActivity.this);
-                    if (ratio >= 0.04f && ratio <= 0.45f) {
-                        int screenH = getResources().getDisplayMetrics().heightPixels;
-                        // Subtract ~42dp for lock icon + date above portraitClock
-                        int calibratedTop = (int) (screenH * ratio) - dp(42);
-                        topPad = Math.max(topInset + dp(10), calibratedTop);
-                    }
-                    int botPad = Math.max(dp(14), botInset + dp(8));
-                    v.setPadding(dp(22), topPad, dp(22), botPad);
-                    int pillTop = Math.max(dp(24), topInset + dp(10));
-                    if (chargingPill != null && chargingPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) chargingPill.getLayoutParams();
-                        if (cp.topMargin != pillTop) {
-                            cp.topMargin = pillTop;
-                            chargingPill.setLayoutParams(cp);
-                        }
-                    }
-                    if (toastPill != null && toastPill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                        FrameLayout.LayoutParams tp = (FrameLayout.LayoutParams) toastPill.getLayoutParams();
-                        if (tp.topMargin != pillTop) {
-                            tp.topMargin = pillTop;
-                            toastPill.setLayoutParams(tp);
-                        }
-                    }
-                }
-                return insets;
-            }
-        });
 
         // Top lock icon (compact, closer to top cutout area)
         LockIcon lock = new LockIcon(this);
@@ -2322,6 +2430,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         evaluateMode();
         applyLockScreenCustomization();
+        if (root != null) root.requestApplyInsets();
         updateClocksAndWidgets();
         renderNotifications();
 

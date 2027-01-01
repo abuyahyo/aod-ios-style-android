@@ -45,7 +45,10 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 
 ## Non-Root Notes
 - No root is required (safe for banking apps and Play Integrity).
-- On OEM skins like Honor MagicOS, disable the built-in system AOD once in system settings to avoid overlapping AOD layers.
+- On Honor MagicOS, disable the built-in system AOD once in system settings to avoid overlapping AOD layers.
+- For reliable background launch, open **Settings → Search → App launch → AOD**, turn off **Manage automatically**, and enable **Auto-launch**, **Secondary launch**, and **Run in background**. Also keep AOD unlocked in Recents and allow unrestricted battery use.
+- StandBy uses the activity's landscape mode when charging; the optional system DreamService depends on whether MagicOS exposes third-party screen savers on the device.
+- The UI applies display-cutout and system-bar insets in both portrait and landscape, including gesture navigation.
 
 ## Building Locally
 Requirements: JDK 17+, Android SDK Platform 36, Build Tools 36.0.0.
