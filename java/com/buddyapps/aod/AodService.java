@@ -165,8 +165,23 @@ public class AodService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_EXPORTED);
-        else registerReceiver(screenReceiver, filter);
+        registerScreenReceiver(filter);
+        Diag.log(this, "service receiver ready");
+    }
+
+    private void registerScreenReceiver(IntentFilter filter) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_EXPORTED);
+            else registerReceiver(screenReceiver, filter);
+        } catch (Exception e) {
+            Diag.log(this, "service receiver export failed: " + e.getClass().getSimpleName());
+            try {
+                registerReceiver(screenReceiver, filter);
+            } catch (Exception fallback) {
+                Diag.log(this, "service receiver fallback failed: " + fallback.getClass().getSimpleName());
+                setLastError(fallback.getClass().getSimpleName());
+            }
+        }
     }
 
     private void cancelPendingLaunch() {
