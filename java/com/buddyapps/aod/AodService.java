@@ -149,12 +149,10 @@ public class AodService extends Service {
             public void onReceive(Context context, Intent intent) {
                 String action = intent == null ? null : intent.getAction();
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    Diag.log(context, "screen off received");
                     onScreenOff();
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     cancelPendingLaunch();
-                } else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)) {
-                    PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-                    if (pm != null && pm.isPowerSaveMode()) cancelPendingLaunch();
                 } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
                     try {
                         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
@@ -167,7 +165,6 @@ public class AodService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
-        filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_EXPORTED);
         else registerReceiver(screenReceiver, filter);
     }
@@ -186,8 +183,6 @@ public class AodService extends Service {
             setLastError("Разрешите показ поверх других окон");
             return;
         }
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm != null && pm.isPowerSaveMode()) return;
         if (isSleepTime(this)) return;
         if (isBatteryTooLow(this)) return;
         if (isCallInProgress(this)) return;
@@ -209,8 +204,6 @@ public class AodService extends Service {
 
     private void launchAod(final int attempt) {
         if (!isEnabled(this) || AodActivity.showing || isCallInProgress(this)) return;
-        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (powerManager != null && powerManager.isPowerSaveMode()) return;
         if (isSleepTime(this) || isBatteryTooLow(this)) return;
         if (!Settings.canDrawOverlays(this)) {
             setLastError("Разрешите показ поверх других окон");
@@ -221,13 +214,16 @@ public class AodService extends Service {
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION
                 | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                ActivityOptions options = ActivityOptions.makeBasic();
-                options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
-                startActivity(intent, options.toBundle());
-            } else {
-                startActivity(intent);
+            PendingIntent launch = PendingIntent.getActivity(this, 700, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            ActivityOptions options = ActivityOptions.makeBasic();
+            options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
+            if (Build.VERSION.SDK_INT >= 34) {
+                options.setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
             }
+            Diag.log(this, "AOD launch requested; attempt=" + attempt);
+            launch.send(options.toBundle());
         } catch (Exception e) {
             Diag.log(this, "ошибка открытия: " + e);
             setLastError(e.getClass().getSimpleName());
