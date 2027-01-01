@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xFF000000);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFitsSystemWindows(true);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -586,21 +587,36 @@ public class MainActivity extends Activity {
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(rounded(bgColor, 16));
         tv.setPadding(dp(12), dp(13), dp(12), dp(13));
+        tv.setMinHeight(dp(48));
         attachPressFeedback(tv);
         return tv;
     }
 
     private void attachPressFeedback(final View v) {
         v.setOnTouchListener(new View.OnTouchListener() {
+            private boolean pressed;
+
             @Override
             public boolean onTouch(View view, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    pressed = true;
                     view.setAlpha(0.70f);
-                } else if (event.getAction() == MotionEvent.ACTION_UP
-                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP) {
+                    if (pressed) {
+                        pressed = false;
+                        view.animate().alpha(1f).setDuration(120).start();
+                        view.performClick();
+                    }
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    pressed = false;
                     view.animate().alpha(1f).setDuration(120).start();
                 }
-                return false;
+                return true;
             }
         });
     }
@@ -812,6 +828,7 @@ public class MainActivity extends Activity {
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(rounded(0xFF1C1C1E, 14));
         tv.setPadding(dp(10), dp(9), dp(10), dp(9));
+        tv.setMinHeight(dp(44));
         attachPressFeedback(tv);
         tv.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1113,7 +1130,11 @@ public class MainActivity extends Activity {
 
         boolean active = enabled && overlay;
         heroSwitch.setChecked(active, true);
-        if (active && AodService.running) {
+        if (active && !batteryOk) {
+            heroStatusDot.setBackground(circle(0xFFFF9F0A));
+            heroTitle.setText("Фон ограничен");
+            heroSubtitle.setText("Разрешите работу без оптимизации батареи");
+        } else if (active && AodService.running) {
             heroStatusDot.setBackground(circle(0xFF30D158));
             heroTitle.setText("AOD включён");
             heroSubtitle.setText("Служба работает в фоне");
