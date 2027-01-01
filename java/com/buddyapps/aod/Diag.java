@@ -14,7 +14,7 @@ public class Diag {
     private static final String FILE = "aod-log.txt";
     private static final int MAX_LINES = 60;
 
-    static void log(Context context, String text) {
+    static synchronized void log(Context context, String text) {
         try {
             String line = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date())
                     + "  " + text + "\n";
@@ -47,7 +47,7 @@ public class Diag {
         }
     }
 
-    static String tail(Context context, int count) {
+    static synchronized String tail(Context context, int count) {
         try {
             File file = new File(context.getFilesDir(), FILE);
             if (!file.exists()) return "нет событий";

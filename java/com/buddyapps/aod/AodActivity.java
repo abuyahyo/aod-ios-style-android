@@ -2402,6 +2402,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     @Override
     protected void onResume() {
         super.onResume();
+        Diag.log(this, "AOD resume");
         if (AodService.isCallInProgress(this)) {
             Diag.log(this, "audio call mode active");
         }
@@ -2414,8 +2415,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         filter.addAction(Intent.ACTION_BATTERY_CHANGED);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
-        else registerReceiver(receiver, filter);
+        registerAodReceiver(filter);
 
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
@@ -2458,6 +2458,21 @@ public class AodActivity extends Activity implements SensorEventListener {
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, nextTickDelay());
         hideSystemBars();
+        Diag.log(this, "AOD resumed");
+    }
+
+    private void registerAodReceiver(IntentFilter filter) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            else registerReceiver(receiver, filter);
+        } catch (Exception e) {
+            Diag.log(this, "receiver export failed: " + e.getClass().getSimpleName());
+            try {
+                registerReceiver(receiver, filter);
+            } catch (Exception fallback) {
+                Diag.log(this, "receiver fallback failed: " + fallback.getClass().getSimpleName());
+            }
+        }
     }
 
     @Override
