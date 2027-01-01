@@ -34,6 +34,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.TextUtils;
@@ -93,6 +94,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private static final int REQUEST_CAMERA = 41;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private PowerManager.WakeLock screenWakeLock;
     private ClickFrameLayout root;
     private ValueAnimator brightnessAnimator;
 
@@ -304,6 +306,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         super.onCreate(savedInstanceState);
         previewMode = getIntent().getBooleanExtra(EXTRA_PREVIEW, false);
         Diag.log(this, "AOD activity created; preview=" + previewMode);
+        acquireScreenWakeLock();
         forceStandByPreview = getIntent().getBooleanExtra("preview_standby", false);
         standByClockStyle = AodService.getStandByStyle(this);
 
@@ -2400,8 +2403,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     protected void onResume() {
         super.onResume();
         if (AodService.isCallInProgress(this)) {
-            finish();
-            return;
+            Diag.log(this, "audio call mode active");
         }
         onScreen = true;
         showing = true;
@@ -2461,6 +2463,8 @@ public class AodActivity extends Activity implements SensorEventListener {
     @Override
     protected void onPause() {
         super.onPause();
+        Diag.log(this, "AOD paused; preview=" + previewMode + " finishing=" + isFinishing());
+        releaseScreenWakeLock();
         onScreen = false;
         showing = false;
         covered = false;
@@ -2491,9 +2495,35 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onDestroy() {
-        lastDismiss = System.currentTimeMillis();
+        releaseScreenWakeLock();
+        if (!previewMode) lastDismiss = System.currentTimeMillis();
         showing = false;
         super.onDestroy();
+    }
+
+    private void acquireScreenWakeLock() {
+        try {
+            PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+            if (powerManager == null) return;
+            screenWakeLock = powerManager.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                            | PowerManager.ON_AFTER_RELEASE,
+                    "aod:screen_wake");
+            screenWakeLock.setReferenceCounted(false);
+            screenWakeLock.acquire(5000L);
+            Diag.log(this, "screen wake lock acquired");
+        } catch (Exception e) {
+            Diag.log(this, "wake lock failed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseScreenWakeLock() {
+        if (screenWakeLock == null) return;
+        try {
+            if (screenWakeLock.isHeld()) screenWakeLock.release();
+        } catch (Exception ignored) {
+        }
+        screenWakeLock = null;
     }
 
     private void findTorch() {
@@ -2649,7 +2679,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     private void dismiss() {
         Diag.log(this, "AOD dismissed; preview=" + previewMode);
-        lastDismiss = System.currentTimeMillis();
+        if (!previewMode) lastDismiss = System.currentTimeMillis();
         if (!previewMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) finishAndRemoveTask();
         else finish();
         overridePendingTransition(0, 0);
