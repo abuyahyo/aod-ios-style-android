@@ -335,7 +335,6 @@ public class AodActivity extends Activity implements SensorEventListener {
         }
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        hideSystemBars();
         preferLowestSupportedRefreshRate();
         setBrightness(DIM);
 
@@ -452,15 +451,17 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void hideSystemBars() {
+        View decor = getWindow().getDecorView();
+        if (decor == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = getWindow().getInsetsController();
+            WindowInsetsController controller = decor.getWindowInsetsController();
             if (controller != null) {
                 controller.setSystemBarsBehavior(
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 controller.hide(WindowInsets.Type.systemBars());
             }
         }
-        getWindow().getDecorView().setSystemUiVisibility(
+        decor.setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
@@ -825,6 +826,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         updateStandByLayout();
 
         setContentView(root);
+        hideSystemBars();
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
