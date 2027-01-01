@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Reads lock-screen notifications (grouped like iOS) and active media session (Now Playing). */
@@ -163,8 +164,8 @@ public class NotifService extends NotificationListenerService {
             }
             Bundle extras = n.extras;
             if (extras == null) return null;
-            String title = String.valueOf(extras.getCharSequence(Notification.EXTRA_TITLE, ""));
-            String text = String.valueOf(extras.getCharSequence(Notification.EXTRA_TEXT, ""));
+            String title = getText(extras, Notification.EXTRA_TITLE);
+            String text = getText(extras, Notification.EXTRA_TEXT);
             if (TextUtils.isEmpty(title) && TextUtils.isEmpty(text)) return null;
             Item item = new Item();
             item.pkg = pkg;
@@ -192,6 +193,11 @@ public class NotifService extends NotificationListenerService {
         } catch (Exception e) { return null; }
     }
 
+    private static String getText(Bundle extras, String key) {
+        CharSequence value = extras.getCharSequence(key);
+        return value == null ? "" : value.toString();
+    }
+
     private String getAppLabel(String pkg) {
         if (labelCache.containsKey(pkg)) return labelCache.get(pkg);
         try {
@@ -210,7 +216,7 @@ public class NotifService extends NotificationListenerService {
 
     private String friendlyPackageName(String pkg) {
         if (pkg == null) return "Приложение";
-        String low = pkg.toLowerCase();
+        String low = pkg.toLowerCase(Locale.ROOT);
         if (low.contains("googlequicksearchbox")) return "Google";
         if (low.contains("youtube")) return "YouTube";
         if (low.contains("whatsapp")) return "WhatsApp";

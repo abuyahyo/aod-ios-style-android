@@ -145,6 +145,13 @@ public class AodDreamService extends DreamService implements SensorEventListener
 
     @Override public void onSensorChanged(SensorEvent event) {
         if (event == null || event.sensor.getType() != Sensor.TYPE_LIGHT) return;
+        if (!AodService.isNightModeEnabled(this)) {
+            if (isNightRed) {
+                isNightRed = false;
+                applyPalette();
+            }
+            return;
+        }
         float lux = event.values[0];
         if (!isNightRed && lux < NIGHT_ENTER_LUX) { isNightRed = true; applyPalette(); }
         else if (isNightRed && lux > NIGHT_EXIT_LUX) { isNightRed = false; applyPalette(); }
@@ -166,11 +173,12 @@ public class AodDreamService extends DreamService implements SensorEventListener
         int c = Math.max(0, Math.min(3, AodService.getClockColor(this)));
         int baseCol = c == 1 ? 0xFFAAD8FF : c == 2 ? 0xFFFFD678 : c == 3 ? 0xFFFF7B72 : 0xFFF2F2F7;
         int d = Math.max(0, Math.min(2, AodService.getDimLevel(this)));
-        float dimAlpha = isNightRed ? 0.90f : (d == 0 ? 0.58f : d == 2 ? 1.0f : 0.85f);
+        boolean nightRed = isNightRed && AodService.isNightModeEnabled(this);
+        float dimAlpha = nightRed ? 0.90f : (d == 0 ? 0.58f : d == 2 ? 1.0f : 0.85f);
 
-        clockView.setTextColor(isNightRed ? 0xFFD9261C : baseCol);
-        dateView.setTextColor(isNightRed ? 0xB3D9261C : ((baseCol & 0x00FFFFFF) | 0xBF000000));
-        metaView.setTextColor(isNightRed ? 0x99D9261C : ((baseCol & 0x00FFFFFF) | 0xA6000000));
+        clockView.setTextColor(nightRed ? 0xFFD9261C : baseCol);
+        dateView.setTextColor(nightRed ? 0xB3D9261C : ((baseCol & 0x00FFFFFF) | 0xBF000000));
+        metaView.setTextColor(nightRed ? 0x99D9261C : ((baseCol & 0x00FFFFFF) | 0xA6000000));
 
         content.setAlpha(dimAlpha);
         metaView.setVisibility(AodService.isShowWidgets(this) ? android.view.View.VISIBLE : android.view.View.GONE);

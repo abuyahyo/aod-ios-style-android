@@ -168,7 +168,7 @@ public class AodService extends Service {
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, filter, Context.RECEIVER_EXPORTED);
         else registerReceiver(screenReceiver, filter);
     }
 
@@ -208,7 +208,10 @@ public class AodService extends Service {
     }
 
     private void launchAod(final int attempt) {
-        if (AodActivity.showing || isCallInProgress(this)) return;
+        if (!isEnabled(this) || AodActivity.showing || isCallInProgress(this)) return;
+        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (powerManager != null && powerManager.isPowerSaveMode()) return;
+        if (isSleepTime(this) || isBatteryTooLow(this)) return;
         if (!Settings.canDrawOverlays(this)) {
             setLastError("Разрешите показ поверх других окон");
             return;

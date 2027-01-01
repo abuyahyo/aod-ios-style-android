@@ -23,7 +23,7 @@ Every push to `main` automatically builds and publishes a signed APK via GitHub 
 - **Dynamic Island Toast Banner**: compact notification pill slides down on new notifications, lingers `3.5s`, and tucks back up.
 - **Peek-to-Expand Notification Stack**: tap `Ещё N` or the stack rim to reveal up to 4 notifications with staggered `35ms` spring animation.
 - **Now Playing card**: album art, live track progress bar, and pure-white vector `PREV / PLAY / PAUSE / NEXT` controls.
-- **iOS Press-and-Hold shortcuts**: Flashlight and Camera require a `280ms` hold with spring bounce and `LONG_PRESS` haptic.
+- **Natural Lock Screen shortcuts**: Flashlight and Camera respond to a tap or a `280ms` hold with spring bounce and haptic feedback; moving the finger cancels the action.
 - **Charging Plug-In Haptic Ritual**: two-beat haptic pulse + Dynamic Island charging pill ripple.
 
 ### StandBy Mode (Landscape Charging)

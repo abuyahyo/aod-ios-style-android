@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -88,9 +89,10 @@ public class AodActivity extends Activity implements SensorEventListener {
     private static final float NIGHT_ENTER_LUX = 3.0f;
     private static final float NIGHT_EXIT_LUX = 10.0f;
     private static final long WAKE_TRANSITION_MS = 380L;
+    private static final int REQUEST_CAMERA = 41;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private FrameLayout root;
+    private ClickFrameLayout root;
     private ValueAnimator brightnessAnimator;
 
     // Portrait UI
@@ -101,7 +103,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private View[] standByDots = new View[3];
     private LinearLayout chargingPill;
     private TextView chargingPillText;
-    private LinearLayout toastPill;
+    private ClickLinearLayout toastPill;
     private TextView toastPillBadge;
     private TextView toastPillTitle;
     private TextView toastPillBody;
@@ -184,6 +186,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private boolean isLandscape = false;
     private boolean requestedLandscape = false;
     private boolean isNightMode = false;
+    private boolean ambientDark = false;
     private boolean forceStandByPreview = false;
     private int standByClockStyle = 0; // 0 = Stacked, 1 = Analog, 2 = Wide
     private int standByLayoutBucket = -1;
@@ -204,6 +207,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     private GradientDrawable flashlightBg;
     private Glyph flashlightGlyph;
     private boolean torchOn;
+    private boolean cameraPermissionPending;
     private String torchId;
     private CameraManager cameraManager;
 
@@ -825,7 +829,7 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private void buildUi() {
-        root = new FrameLayout(this);
+        root = new ClickFrameLayout(this);
         root.setBackgroundColor(Color.TRANSPARENT);
         addWallpaper(root);
 
@@ -937,7 +941,8 @@ public class AodActivity extends Activity implements SensorEventListener {
         cpLp.topMargin = dp(24);
         root.addView(chargingPill, cpLp);
 
-        toastPill = new LinearLayout(this);
+        toastPill = new ClickLinearLayout(this);
+        toastPill.setContentDescription("Уведомление");
         toastPill.setOrientation(LinearLayout.HORIZONTAL);
         toastPill.setGravity(Gravity.CENTER_VERTICAL);
         toastPill.setPadding(dp(12), dp(8), dp(16), dp(8));
@@ -1015,12 +1020,13 @@ public class AodActivity extends Activity implements SensorEventListener {
                         return true;
                     }
                 } else if (act == MotionEvent.ACTION_UP && !swiped) {
+                    v.performClick();
                     handler.removeCallbacks(hideToastPill);
                     hideToastPill.run();
                     brighten();
                     return true;
                 }
-                return false;
+                return true;
             }
         });
         FrameLayout.LayoutParams tpLp = new FrameLayout.LayoutParams(
@@ -1034,7 +1040,9 @@ public class AodActivity extends Activity implements SensorEventListener {
         root.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                return gestures.onTouchEvent(event);
+                boolean handled = gestures.onTouchEvent(event);
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
+                return handled;
             }
         });
     }
@@ -1223,12 +1231,13 @@ public class AodActivity extends Activity implements SensorEventListener {
     }
 
     private FrameLayout circleButton(final boolean flash) {
-        final FrameLayout wrap = new FrameLayout(this);
+        final ClickFrameLayout wrap = new ClickFrameLayout(this);
         final GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(0x22FFFFFF);
         bg.setStroke(dp(1), 0x1AFFFFFF);
         wrap.setBackground(bg);
+        wrap.setContentDescription(flash ? "Фонарик" : "Камера");
 
         Glyph glyph = new Glyph(this, flash ? Glyph.FLASH : Glyph.CAMERA);
         FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(24), dp(24));
@@ -1236,6 +1245,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         wrap.addView(glyph, glp);
 
         final boolean[] triggered = new boolean[] { false };
+        final boolean[] cancelled = new boolean[] { false };
         final Runnable holdAction = new Runnable() {
             @Override
             public void run() {
@@ -1257,12 +1267,24 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
         };
 
+        wrap.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                holdAction.run();
+            }
+        });
         wrap.setOnTouchListener(new View.OnTouchListener() {
+            float downX;
+            float downY;
+
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int act = event.getActionMasked();
                 if (act == MotionEvent.ACTION_DOWN) {
+                    downX = event.getX();
+                    downY = event.getY();
                     triggered[0] = false;
+                    cancelled[0] = false;
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     v.animate().cancel();
                     v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(120L)
@@ -1271,17 +1293,31 @@ public class AodActivity extends Activity implements SensorEventListener {
                     handler.removeCallbacks(holdAction);
                     handler.postDelayed(holdAction, 280L);
                     return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    float dx = event.getX() - downX;
+                    float dy = event.getY() - downY;
+                    if (Math.abs(dx) > dp(12) || Math.abs(dy) > dp(12)) {
+                        cancelled[0] = true;
+                        handler.removeCallbacks(holdAction);
+                        v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120L)
+                                .setInterpolator(IOS_EASE).start();
+                    }
+                    return true;
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                     handler.removeCallbacks(holdAction);
                     if (!flash || !torchOn) bg.setStroke(dp(1), 0x1AFFFFFF);
-                    if (!triggered[0]) {
+                    if (act == MotionEvent.ACTION_UP && !triggered[0] && !cancelled[0]) {
+                        v.performClick();
+                    } else {
+                        cancelled[0] = true;
                         v.animate().cancel();
                         v.animate().scaleX(1f).scaleY(1f).setDuration(160L)
                                 .setInterpolator(IOS_EASE).start();
                     }
                     return true;
                 }
-                return false;
+                return true;
             }
         });
 
@@ -2314,18 +2350,27 @@ public class AodActivity extends Activity implements SensorEventListener {
             }
         } else if (type == Sensor.TYPE_LIGHT) {
             float lux = event.values[0];
+            boolean nightEnabled = AodService.isNightModeEnabled(this);
+            if (!nightEnabled && isNightMode) {
+                isNightMode = false;
+                if (isStandBy) { applyNightColors(false); updateStandByDots(); }
+            }
+
+            boolean dark = ambientDark ? lux < NIGHT_EXIT_LUX : lux < NIGHT_ENTER_LUX;
+            if (dark != ambientDark) {
+                ambientDark = dark;
+                if (!brightened && AodService.isAdaptiveDimEnabled(this)) {
+                    animateBrightness(dark ? 0.025f : getAodBrightness(), 800L);
+                }
+            }
+
+            if (!nightEnabled) return;
             if (!isNightMode && lux < NIGHT_ENTER_LUX) {
                 isNightMode = true;
                 if (isStandBy) { applyNightColors(true); updateStandByDots(); }
-                else if (!brightened && AodService.isAdaptiveDimEnabled(this)) {
-                    animateBrightness(0.025f, 800L);
-                }
             } else if (isNightMode && lux > NIGHT_EXIT_LUX) {
                 isNightMode = false;
                 if (isStandBy) { applyNightColors(false); updateStandByDots(); }
-                else if (!brightened && AodService.isAdaptiveDimEnabled(this)) {
-                    animateBrightness(getAodBrightness(), 800L);
-                }
             }
         }
     }
@@ -2402,7 +2447,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
         filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, filter);
 
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
@@ -2510,7 +2555,27 @@ public class AodActivity extends Activity implements SensorEventListener {
             Toast.makeText(this, "Фонарик недоступен", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            cameraPermissionPending = true;
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQUEST_CAMERA);
+            return;
+        }
+        cameraPermissionPending = false;
         setTorch(!torchOn);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_CAMERA) return;
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (cameraPermissionPending && granted) {
+            setTorch(true);
+        } else if (cameraPermissionPending) {
+            Toast.makeText(this, "Для фонарика требуется разрешение камеры", Toast.LENGTH_SHORT).show();
+        }
+        cameraPermissionPending = false;
     }
 
     private void setTorch(boolean on) {
@@ -2627,11 +2692,34 @@ public class AodActivity extends Activity implements SensorEventListener {
     @Override
     public void onBackPressed() { dismiss(); }
 
+    private static final class ClickFrameLayout extends FrameLayout {
+        ClickFrameLayout(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
+    }
+
+    private static final class ClickLinearLayout extends LinearLayout {
+        ClickLinearLayout(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
+    }
+
     /** Signature iOS circular Lock Screen battery ring widget. */
     static class BatteryRingView extends View {
         private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint progress = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF ovalBounds = new RectF();
         private int pct = -1;
         private boolean charging = false;
         private boolean night = false;
@@ -2683,16 +2771,16 @@ public class AodActivity extends Activity implements SensorEventListener {
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float pad = track.getStrokeWidth() * 0.75f;
-            RectF oval = new RectF(pad, pad, w - pad, h - pad);
+            ovalBounds.set(pad, pad, w - pad, h - pad);
 
-            canvas.drawArc(oval, 0, 360, false, track);
+            canvas.drawArc(ovalBounds, 0, 360, false, track);
             if (pct >= 0) {
                 int color = night
                         ? 0xFFFF3B30
                         : (charging ? 0xFF30D158 : (pct <= 20 ? 0xFFFFD60A : 0xEBFFFFFF));
                 progress.setColor(color);
                 float sweep = 360f * Math.max(0f, Math.min(100, pct)) / 100f;
-                canvas.drawArc(oval, -90, sweep, false, progress);
+                canvas.drawArc(ovalBounds, -90, sweep, false, progress);
             }
             String label = pct >= 0 ? String.valueOf(pct) : "—";
             Paint.FontMetrics fm = text.getFontMetrics();
@@ -2784,6 +2872,8 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     static class LockIcon extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bodyBounds = new RectF();
+        private final RectF shackleBounds = new RectF();
 
         LockIcon(Context context) {
             super(context);
@@ -2797,12 +2887,13 @@ public class AodActivity extends Activity implements SensorEventListener {
             float bodyTop = h * 0.44f;
             float r = w * 0.24f;
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawRoundRect(new RectF(0, bodyTop, w, h), r, r, paint);
+            bodyBounds.set(0, bodyTop, w, h);
+            canvas.drawRoundRect(bodyBounds, r, r, paint);
             paint.setStyle(Paint.Style.STROKE);
-            RectF shackle = new RectF(w * 0.2f, h * 0.06f, w * 0.8f, bodyTop + h * 0.14f);
-            canvas.drawArc(shackle, 180, 180, false, paint);
-            canvas.drawLine(w * 0.2f, (shackle.top + shackle.bottom) / 2f, w * 0.2f, bodyTop, paint);
-            canvas.drawLine(w * 0.8f, (shackle.top + shackle.bottom) / 2f, w * 0.8f, bodyTop, paint);
+            shackleBounds.set(w * 0.2f, h * 0.06f, w * 0.8f, bodyTop + h * 0.14f);
+            canvas.drawArc(shackleBounds, 180, 180, false, paint);
+            canvas.drawLine(w * 0.2f, (shackleBounds.top + shackleBounds.bottom) / 2f, w * 0.2f, bodyTop, paint);
+            canvas.drawLine(w * 0.8f, (shackleBounds.top + shackleBounds.bottom) / 2f, w * 0.8f, bodyTop, paint);
         }
     }
 
@@ -2811,6 +2902,7 @@ public class AodActivity extends Activity implements SensorEventListener {
 
         private final int kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bounds = new RectF();
 
         Glyph(Context context, int kind) {
             super(context);
@@ -2833,15 +2925,19 @@ public class AodActivity extends Activity implements SensorEventListener {
         private void drawFlash(Canvas canvas, float w, float h) {
             paint.setStyle(Paint.Style.FILL);
             // Lens top cap
-            canvas.drawRoundRect(new RectF(w * 0.28f, h * 0.06f, w * 0.72f, h * 0.20f), w * 0.06f, w * 0.06f, paint);
+            bounds.set(w * 0.28f, h * 0.06f, w * 0.72f, h * 0.20f);
+            canvas.drawRoundRect(bounds, w * 0.06f, w * 0.06f, paint);
             // Tapered reflector neck
-            canvas.drawRoundRect(new RectF(w * 0.30f, h * 0.24f, w * 0.70f, h * 0.34f), w * 0.05f, w * 0.05f, paint);
+            bounds.set(w * 0.30f, h * 0.24f, w * 0.70f, h * 0.34f);
+            canvas.drawRoundRect(bounds, w * 0.05f, w * 0.05f, paint);
             // Handle body
-            canvas.drawRoundRect(new RectF(w * 0.34f, h * 0.36f, w * 0.66f, h * 0.94f), w * 0.12f, w * 0.12f, paint);
+            bounds.set(w * 0.34f, h * 0.36f, w * 0.66f, h * 0.94f);
+            canvas.drawRoundRect(bounds, w * 0.12f, w * 0.12f, paint);
             // Small dark switch indicator on handle
             int saved = paint.getColor();
             paint.setColor(saved == 0xFF1C1C1E ? 0xFFF2F2F7 : 0xFF1C1C1E);
-            canvas.drawRoundRect(new RectF(w * 0.44f, h * 0.48f, w * 0.56f, h * 0.66f), w * 0.06f, w * 0.06f, paint);
+            bounds.set(w * 0.44f, h * 0.48f, w * 0.56f, h * 0.66f);
+            canvas.drawRoundRect(bounds, w * 0.06f, w * 0.06f, paint);
             paint.setColor(saved);
         }
 
@@ -2849,17 +2945,21 @@ public class AodActivity extends Activity implements SensorEventListener {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1.6f, w * 0.08f));
             paint.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawRoundRect(new RectF(w * 0.08f, h * 0.24f, w * 0.92f, h * 0.84f), w * 0.16f, w * 0.16f, paint);
+            bounds.set(w * 0.08f, h * 0.24f, w * 0.92f, h * 0.84f);
+            canvas.drawRoundRect(bounds, w * 0.16f, w * 0.16f, paint);
             paint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(w * 0.50f, h * 0.54f, w * 0.14f, paint);
-            canvas.drawRoundRect(new RectF(w * 0.30f, h * 0.12f, w * 0.70f, h * 0.26f), w * 0.06f, w * 0.06f, paint);
+            bounds.set(w * 0.30f, h * 0.12f, w * 0.70f, h * 0.26f);
+            canvas.drawRoundRect(bounds, w * 0.06f, w * 0.06f, paint);
         }
 
         private void drawBell(Canvas canvas, float w, float h) {
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawArc(new RectF(w * 0.18f, h * 0.08f, w * 0.82f, h * 0.78f), 180, 180, true, paint);
+            bounds.set(w * 0.18f, h * 0.08f, w * 0.82f, h * 0.78f);
+            canvas.drawArc(bounds, 180, 180, true, paint);
             canvas.drawRect(w * 0.18f, h * 0.40f, w * 0.82f, h * 0.64f, paint);
-            canvas.drawRoundRect(new RectF(w * 0.12f, h * 0.60f, w * 0.88f, h * 0.74f), h * 0.06f, h * 0.06f, paint);
+            bounds.set(w * 0.12f, h * 0.60f, w * 0.88f, h * 0.74f);
+            canvas.drawRoundRect(bounds, h * 0.06f, h * 0.06f, paint);
             canvas.drawCircle(w * 0.5f, h * 0.86f, w * 0.09f, paint);
         }
     }

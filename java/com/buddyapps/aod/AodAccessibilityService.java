@@ -10,6 +10,7 @@ import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -104,8 +105,8 @@ public class AodAccessibilityService extends AccessibilityService {
         String text = textCs == null ? "" : textCs.toString().trim();
 
         boolean matchesTime = !text.isEmpty() && CLOCK_TIME_PATTERN.matcher(text).matches();
-        boolean matchesId = viewId != null && (viewId.toLowerCase().contains("clock")
-                || viewId.toLowerCase().contains("time_view"));
+        boolean matchesId = viewId != null && (viewId.toLowerCase(Locale.ROOT).contains("clock")
+                || viewId.toLowerCase(Locale.ROOT).contains("time_view"));
 
         if ((matchesTime || matchesId)
                 && bounds.top >= 0
