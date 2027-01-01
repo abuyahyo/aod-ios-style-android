@@ -303,6 +303,15 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        try {
+            createAod(savedInstanceState);
+        } catch (RuntimeException e) {
+            Diag.log(this, "AOD create error: " + e);
+            throw e;
+        }
+    }
+
+    private void createAod(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         previewMode = getIntent().getBooleanExtra(EXTRA_PREVIEW, false);
         Diag.log(this, "AOD activity created; preview=" + previewMode);
@@ -334,6 +343,7 @@ public class AodActivity extends Activity implements SensorEventListener {
         buildUi();
         applyStandByClockStyle();
         initOrientationListener();
+        Diag.log(this, "AOD create complete");
     }
 
     private void checkInitialBattery() {
@@ -2401,6 +2411,15 @@ public class AodActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onResume() {
+        try {
+            resumeAod();
+        } catch (RuntimeException e) {
+            Diag.log(this, "AOD resume error: " + e);
+            throw e;
+        }
+    }
+
+    private void resumeAod() {
         super.onResume();
         Diag.log(this, "AOD resume");
         if (AodService.isCallInProgress(this)) {
