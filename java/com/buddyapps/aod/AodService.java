@@ -186,7 +186,6 @@ public class AodService extends Service {
         if (isSleepTime(this)) return;
         if (isBatteryTooLow(this)) return;
         if (isCallInProgress(this)) return;
-        if (AodActivity.showing) return;
         if (System.currentTimeMillis() - AodActivity.lastDismiss < 2500) return;
         cancelPendingLaunch();
         pendingLaunch = new Runnable() {
@@ -203,7 +202,16 @@ public class AodService extends Service {
     }
 
     private void launchAod(final int attempt) {
-        if (!isEnabled(this) || AodActivity.showing || isCallInProgress(this)) return;
+        if (!isEnabled(this) || isCallInProgress(this)) return;
+        if (AodActivity.showing) {
+            if (attempt < 2) {
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() { launchAod(attempt + 1); }
+                }, 500L);
+            }
+            return;
+        }
+        if (System.currentTimeMillis() - AodActivity.lastDismiss < 2500) return;
         if (isSleepTime(this) || isBatteryTooLow(this)) return;
         if (!Settings.canDrawOverlays(this)) {
             setLastError("Разрешите показ поверх других окон");
